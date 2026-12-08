@@ -129,6 +129,55 @@
   #qrMini { line-height: 0; }
   #qrMini img, #qrMini canvas { width: 110px !important; height: 110px !important; }
   button.copied { white-space: nowrap; background: var(--ok) !important; color: #06281a !important; border-color: var(--ok) !important; }
+  .confirm { text-align: left; }
+  .c-thumb { position: relative; aspect-ratio: 16/9; border-radius: 14px; overflow: hidden; background: #000; }
+  .c-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .c-title { font-size: 18px; font-weight: 700; margin-top: 12px; line-height: 1.3; }
+  .c-meta { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .c-singer { margin-top: 14px; }
+  .c-for { margin-top: 12px; font-size: 15px; }
+  .c-for b { color: var(--accent2); }
+  @media (min-width: 900px) { .sheet-wrap { align-items: center; } .sheet { border-radius: 22px; max-width: 460px; } .grab { display: none; } }
+  /* ---- YouTube-style search results ---- */
+  .yt-results { display: flex; flex-direction: column; gap: 18px; margin: 12px -14px 0; } /* phone: full-width feed */
+  .yt-card { cursor: pointer; }
+  .yt-thumb { position: relative; aspect-ratio: 16/9; background: #000; overflow: hidden; }
+  .yt-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .yt-dur { position: absolute; right: 8px; bottom: 8px; background: rgba(0,0,0,.8); color: #fff; font-size: 12px; font-weight: 600;
+    padding: 2px 5px; border-radius: 4px; letter-spacing: .3px; }
+  .yt-added { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(13,11,26,.65);
+    color: var(--ok); font-weight: 800; font-size: 20px; }
+  .yt-card.added .yt-added { display: flex; }
+  .yt-meta { display: flex; gap: 12px; padding: 10px 14px 0; align-items: flex-start; }
+  .yt-avatar { width: 36px; height: 36px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 15px; color: #fff; }
+  .yt-text { flex: 1; min-width: 0; }
+  .yt-title { font-size: 15px; line-height: 1.3; font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .yt-sub { font-size: 12.5px; color: var(--muted); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .yt-add { flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--panel2); display: flex; align-items: center; justify-content: center;
+    font-size: 18px; color: var(--accent); font-weight: 700; }
+  .yt-card:active .yt-thumb { opacity: .85; }
+
+  /* ---- Big screens (laptop / TV) ---- */
+  @media (min-width: 900px) {
+    main { max-width: 1280px; padding: 16px 28px 60px; }
+    .yt-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 28px 16px; margin: 16px 0 0; }
+    .yt-thumb { border-radius: 12px; }
+    .yt-meta { padding: 10px 0 0; }
+    .yt-card:hover .yt-thumb img { transform: scale(1.03); }
+    .yt-thumb img { transition: transform .2s; }
+    .yt-card:hover .yt-add { background: var(--accent); color: #fff; }
+    /* speaker screen: video on the left, queue & search on the right */
+    body.player-mode main { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(360px, 1fr); column-gap: 28px; align-items: start; }
+    body.player-mode .topbar { grid-column: 1 / -1; }
+    body.player-mode #top { grid-column: 1; grid-row: 2 / span 5; position: sticky; top: 12px; }
+    body.player-mode .tabs, body.player-mode main > section { grid-column: 2; }
+    body.player-mode .tabs { margin-top: 0; }
+    body.player-mode .yt-results { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+  }
+  @media (min-width: 900px) { main:not(:has(.tabs)) { max-width: 640px; } }
+  /* guests on a big screen: keep reading width sensible outside search */
+  @media (min-width: 900px) { body:not(.player-mode) #top, body:not(.player-mode) .tabs, body:not(.player-mode) #pane-queue, body:not(.player-mode) #searchForm, body:not(.player-mode) #addHint { max-width: 720px; } }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .chips:empty { display: none; }
   .chip { padding: 6px 12px; font-size: 14px; border-radius: 99px; background: var(--panel2); font-weight: 500; }
@@ -158,6 +207,24 @@ const LS = {
 };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const thumb = (v) => `https://i.ytimg.com/vi/${v}/mqdefault.jpg`;
+function fmtViews(n) {
+  const f = (x, u) => (x >= 10 || Number.isInteger(x) ? Math.floor(x) : x.toFixed(1).replace(/\.0$/, '')) + u;
+  if (n >= 1e9) return f(n / 1e9, 'B') + ' views';
+  if (n >= 1e6) return f(n / 1e6, 'M') + ' views';
+  if (n >= 1e3) return f(n / 1e3, 'K') + ' views';
+  return n + ' views';
+}
+function timeAgo(iso) {
+  if (!iso) return '';
+  const d = (Date.now() - new Date(iso)) / 1000;
+  const units = [[31536000, 'year'], [2592000, 'month'], [604800, 'week'], [86400, 'day'], [3600, 'hour'], [60, 'minute']];
+  for (const [sec, name] of units) { const v = Math.floor(d / sec); if (v >= 1) return `${v} ${name}${v > 1 ? 's' : ''} ago`; }
+  return 'just now';
+}
+function avatarColor(name) {
+  let h = 0; for (const c of String(name || '')) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return `hsl(${h} 55% 42%)`;
+}
 
 let toastTimer;
 function toast(msg, ms = 2600) {
@@ -386,7 +453,7 @@ function renderQueue() {
   el.querySelectorAll('[data-reserve]').forEach((b) => (b.onclick = async () => {
     try { await api(`/rooms/${S.code}/reserve`, { ...auth(), itemId: b.dataset.reserve }); } catch (err) { toast(err.message); }
   }));
-  el.querySelectorAll('[data-again]').forEach((b) => (b.onclick = () => addSong({ videoId: b.dataset.again, title: b.dataset.title, singerName: b.dataset.singer })));
+  el.querySelectorAll('[data-again]').forEach((b) => (b.onclick = () => confirmAdd({ videoId: b.dataset.again, title: b.dataset.title, singerName: b.dataset.singer })));
 }
 
 // ================= add a song =================
@@ -407,16 +474,29 @@ function buildAdd() {
   $('#searchForm').onsubmit = async (e) => {
     e.preventDefault();
     const q = $('#q').value.trim(); if (!q) return;
-    if (/youtu\.?be|^[\w-]{11}$/.test(q)) { await addSong({ url: q }); $('#q').value = ''; return; }
+    if (/youtu\.?be|^[\w-]{11}$/.test(q)) { confirmAdd({ url: q }, () => { $('#q').value = ''; }); return; }
     if (S.room && !S.room.searchEnabled) { $('#results').innerHTML = `<div class="banner">Search isn't set up on this server yet. Find the song in the YouTube app, tap Share → Copy link, and paste it here.</div>`; return; }
     $('#results').innerHTML = '<div class="empty">Searching…</div>';
     try {
       const { results } = await api('/search?q=' + encodeURIComponent(q));
       if (!results.length) { $('#results').innerHTML = '<div class="empty">No results. Try another spelling.</div>'; return; }
-      $('#results').innerHTML = results.map((r, i) => `
-        <div class="result" data-i="${i}"><img src="${r.thumb || thumb(r.videoId)}" alt="" loading="lazy">
-        <div style="min-width:0"><div class="t">${esc(r.title)}</div><div class="c">${esc(r.channel)}</div></div></div>`).join('');
-      $('#results').querySelectorAll('.result').forEach((el) => (el.onclick = () => addSong(results[el.dataset.i])));
+      $('#results').innerHTML = `<div class="yt-results">${results.map((r, i) => {
+        const sub = [esc(r.channel), r.views != null ? fmtViews(r.views) : '', timeAgo(r.publishedAt)].filter(Boolean).join(' · ');
+        return `<div class="yt-card" data-i="${i}" role="button" tabindex="0">
+          <div class="yt-thumb"><img src="${r.thumb || thumb(r.videoId)}" alt="" loading="lazy">
+            ${r.duration ? `<span class="yt-dur">${r.duration}</span>` : ''}
+            <span class="yt-added">✓ Added</span></div>
+          <div class="yt-meta">
+            <div class="yt-avatar" style="background:${avatarColor(r.channel)}">${esc((r.channel || '?').trim()[0] || '?').toUpperCase()}</div>
+            <div class="yt-text"><div class="yt-title">${esc(r.title)}</div><div class="yt-sub">${sub}</div></div>
+            <span class="yt-add">＋</span>
+          </div></div>`;
+      }).join('')}</div>`;
+      $('#results').querySelectorAll('.yt-card').forEach((el) => {
+        const go = () => confirmAdd(results[el.dataset.i], () => el.classList.add('added'));
+        el.onclick = go;
+        el.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+      });
     } catch (err) { $('#results').innerHTML = `<div class="banner">${esc(err.message)}</div>`; }
   };
 }
@@ -429,8 +509,69 @@ async function addSong(song) {
     const who = singerName && singerName.toLowerCase() !== (LS.get('vq:name') || '').toLowerCase() ? singerName : null;
     const first = position === 1 && !S.room?.current;
     toast(who ? `Added for ${who}! #${position} in line` : first ? 'Added! You\'re up first 🎤' : `Added! You're #${position} in line`);
-  } catch (err) { toast(err.message, 3500); }
+    return true;
+  } catch (err) { toast(err.message, 3500); return false; }
 }
+
+// ---- Confirm before adding ----
+function idFromUrl(u) {
+  const m = String(u || '').match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/) || String(u || '').trim().match(/^([\w-]{11})$/);
+  return m ? m[1] : null;
+}
+function confirmAdd(song, onAdded) {
+  closeConfirm();
+  const vid = song.videoId || idFromUrl(song.url);
+  if (!vid) return toast("That doesn't look like a YouTube link.");
+  const isHost = S.role === 'player';
+  const singer = song.singerName || (isHost ? ($('#singerName')?.value.trim() || '') : (LS.get('vq:name') || ''));
+  const meta = [song.channel ? esc(song.channel) : '', song.duration || '', song.views != null ? fmtViews(song.views) : ''].filter(Boolean).join(' · ');
+  const pos = !S.room?.fairTurns ? S.room.queue.length + (S.room.current ? 1 : 0) : null;
+  const wrap = document.createElement('div');
+  wrap.id = 'confirmSheet'; wrap.className = 'sheet-wrap';
+  wrap.innerHTML = `
+    <div class="sheet confirm" role="dialog" aria-label="Add this song?">
+      <div class="grab"></div>
+      <div class="c-thumb"><img src="${song.thumb || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`}" alt="">${song.duration ? `<span class="yt-dur">${song.duration}</span>` : ''}</div>
+      <div class="c-title">${esc(song.title || 'YouTube video')}</div>
+      ${meta ? `<div class="c-meta">${meta}</div>` : ''}
+      ${isHost ? `
+        <div class="c-singer">
+          <div class="small muted" style="margin-bottom:6px">Who's singing?</div>
+          <input id="cSinger" placeholder="Singer's name" maxlength="24" value="${esc(singer)}" autocomplete="off">
+          <div class="chips" id="cChips"></div>
+        </div>`
+      : `<div class="c-for">Singing: <b>${esc(singer)}</b></div>`}
+      ${pos != null ? `<div class="small muted" style="margin-top:8px">${pos === 0 ? 'Up first' : `Will be about #${pos + 1}`}</div>` : ''}
+      <div class="row" style="margin-top:14px">
+        <button class="ghost big" id="cCancel" style="flex:1">Cancel</button>
+        <button class="primary big" id="cAdd" style="flex:1.6">＋ Add to queue</button>
+      </div>
+    </div>`;
+  document.body.appendChild(wrap);
+  requestAnimationFrame(() => wrap.classList.add('open'));
+  if (isHost) {
+    const drawChips = () => {
+      const cur = $('#cSinger').value.trim().toLowerCase();
+      const names = [...new Set(S.room.singers.map((x) => x.name))];
+      $('#cChips').innerHTML = names.map((n) => `<button type="button" class="chip ${n.toLowerCase() === cur ? 'on' : ''}" data-name="${esc(n)}">${esc(n)}</button>`).join('');
+      $('#cChips').querySelectorAll('.chip').forEach((b) => (b.onclick = () => { $('#cSinger').value = b.dataset.name; drawChips(); }));
+    };
+    $('#cSinger').oninput = drawChips; drawChips();
+  }
+  $('#cCancel').onclick = closeConfirm;
+  wrap.onclick = (e) => { if (e.target === wrap) closeConfirm(); };
+  $('#cAdd').onclick = async (e) => {
+    const name = isHost ? $('#cSinger').value.trim() : '';
+    if (isHost && !name) { toast("Type who's singing first."); $('#cSinger').focus(); return; }
+    if (isHost && $('#singerName')) { $('#singerName').value = name; renderChips(); }
+    e.currentTarget.disabled = true; e.currentTarget.textContent = 'Adding…';
+    const ok = await addSong({ ...song, singerName: name || undefined });
+    if (ok) { closeConfirm(); onAdded?.(); }
+    else { const b = $('#cAdd'); if (b) { b.disabled = false; b.textContent = '＋ Add to queue'; } }
+  };
+}
+function closeConfirm() { $('#confirmSheet')?.remove(); }
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeConfirm(); });
 
 // Quick-pick chips of everyone in the room (speaker phone only)
 function renderChips() {

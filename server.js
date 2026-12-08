@@ -88,6 +88,32 @@ const decode = (s) =>
     .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 
+// Length + view count, like YouTube shows. videos.list costs 1 unit for up to
+// 50 videos and doesn't use the separate 100/day search allowance.
+function isoDuration(iso) {
+  const m = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(iso || '');
+  if (!m) return null;
+  const [h, mi, se] = [m[1], m[2], m[3]].map((x) => Number(x || 0));
+  const ss = String(se).padStart(2, '0');
+  return h ? `${h}:${String(mi).padStart(2, '0')}:${ss}` : `${mi}:${ss}`;
+}
+async function addDetails(results) {
+  if (!results.length) return;
+  try {
+    const params = new URLSearchParams({ part: 'contentDetails,statistics', id: results.map((r) => r.videoId).join(','), key: YT_API_KEY });
+    const r = await fetch(`https://www.googleapis.com/youtube/v3/videos?${params}`, { signal: AbortSignal.timeout(6000) });
+    if (!r.ok) return;
+    const j = await r.json();
+    const byId = new Map((j.items || []).map((v) => [v.id, v]));
+    for (const res of results) {
+      const v = byId.get(res.videoId);
+      if (!v) continue;
+      res.duration = isoDuration(v.contentDetails?.duration);
+      res.views = v.statistics?.viewCount ? Number(v.statistics.viewCount) : null;
+    }
+  } catch {}
+}
+
 // ---------- room logic ----------
 function touch(room) { room.lastActive = Date.now(); }
 
@@ -186,8 +212,10 @@ async function api(req, res, url) {
         videoId: it.id.videoId,
         title: decode(it.snippet.title),
         channel: decode(it.snippet.channelTitle),
-        thumb: it.snippet.thumbnails?.medium?.url || it.snippet.thumbnails?.default?.url,
+        thumb: it.snippet.thumbnails?.high?.url || it.snippet.thumbnails?.medium?.url || it.snippet.thumbnails?.default?.url,
+        publishedAt: it.snippet.publishedAt,
       }));
+      await addDetails(results);
       searchCache.set(key, { at: Date.now(), results });
       return send(res, 200, { results });
     } catch {
