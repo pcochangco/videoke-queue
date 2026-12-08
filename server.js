@@ -122,15 +122,16 @@ const POPULAR_QUERY = {
 };
 
 // One cached YouTube search (search.list + videos.list for length/views).
-async function ytSearch(query, region, max, cacheMs) {
-  const key = `${region}|${max}|${query.toLowerCase()}`;
+async function ytSearch(query, region, max, cacheMs, page = '') {
+  const key = `${region}|${max}|${page}|${query.toLowerCase()}`;
   const cached = searchCache.get(key);
-  if (cached && Date.now() - cached.at < cacheMs) return { results: cached.results, cached: true };
+  if (cached && Date.now() - cached.at < cacheMs) return { results: cached.results, next: cached.next, cached: true };
   const params = new URLSearchParams({
     part: 'snippet', type: 'video', maxResults: String(max), q: query,
     videoEmbeddable: 'true', videoSyndicated: 'true', key: YT_API_KEY,
   });
   if (region) params.set('regionCode', region);
+  if (page) params.set('pageToken', page);
   try {
     const r = await fetch(`https://www.googleapis.com/youtube/v3/search?${params}`, { signal: AbortSignal.timeout(8000) });
     const j = await r.json();
@@ -147,8 +148,9 @@ async function ytSearch(query, region, max, cacheMs) {
       publishedAt: it.snippet.publishedAt,
     }));
     await addDetails(results);
-    searchCache.set(key, { at: Date.now(), results });
-    return { results };
+    const next = j.nextPageToken || null;
+    searchCache.set(key, { at: Date.now(), results, next });
+    return { results, next };
   } catch {
     return { error: 'Search failed. Paste a YouTube link instead.' };
   }
@@ -240,7 +242,8 @@ async function api(req, res, url) {
       if (!q) return send(res, 400, { error: 'Type a song name.' });
       query = /karaoke|videoke|minus one|instrumental/i.test(q) ? q : `${q} karaoke`;
     }
-    const out = await ytSearch(query, region, max, cacheMs);
+    const page = String(url.searchParams.get('page') || '').slice(0, 64).replace(/[^\w-]/g, '');
+    const out = await ytSearch(query, region, max, cacheMs, page);
     return out.error ? send(res, 503, out) : send(res, 200, out);
   }
 
