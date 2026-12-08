@@ -153,12 +153,6 @@
   .now-song { color: var(--text); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .now-next { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
   .now-next b { color: var(--text); font-weight: 600; }
-  .vid-btns { position: absolute; top: 8px; right: 8px; z-index: 3; display: flex; gap: 6px; }
-  .expand-btn { width: 40px; height: 40px; padding: 0; border-radius: 50%;
-    background: rgba(0,0,0,.6); color: #fff; font-size: 20px; display: flex; align-items: center; justify-content: center; }
-  .vid-next { height: 40px; padding: 0 14px; border-radius: 99px; background: rgba(255,61,139,.92); color: #fff; font-size: 14px; white-space: nowrap; }
-  .stage.idle .vid-btns, body.is-fs .vid-btns { display: none; }
-  @media (orientation: landscape) and (max-height: 600px) { body.player-mode .stage:not(.idle) .vid-btns { display: none; } }
   body.player-mode.is-fs { overflow: hidden; }
   body.player-mode.is-fs .stage:not(.idle) { position: fixed; inset: 0; width: 100vw; height: 100dvh; aspect-ratio: auto; border-radius: 0; z-index: 15; }
   body.player-mode.is-fs .hud { display: flex; position: absolute; top: 0; left: 0; right: 0; z-index: 3; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 8px 10px 0; pointer-events: none; }
@@ -936,10 +930,6 @@ function buildPlayer() {
         <div class="title" id="tapTitle">Tap to play</div>
         <button class="primary big" id="tapBtn" style="max-width:260px">▶ Play</button>
       </div>
-      <div class="vid-btns">
-        <button class="vid-next" id="vidNext" aria-label="Next song">⏭ Next</button>
-        <button class="expand-btn" id="expandBtn" aria-label="Full screen">⤢</button>
-      </div>
       <div class="hud" id="hud">
         <div class="hud-now" id="hudNow"></div>
         <div class="hud-btns">
@@ -953,12 +943,12 @@ function buildPlayer() {
     <div id="inlineInvite"></div>
     <div class="now-row hidden" id="nowRow">
       <div class="now-text" id="nowInfo"></div>
+      <button class="next-btn" id="nextBtn" aria-label="Next song">⏭ Next</button>
       <div class="menu-wrap">
         <button class="more-btn" id="moreBtn" aria-label="Player options">⋯</button>
         <div class="menu hidden" id="moreMenu">
           <button id="pauseBtn">⏸ Pause</button>
           <button id="skipBtn">⏭ Skip to next song</button>
-          <button id="fullBtn">⛶ Full screen</button>
           <div class="menu-label">Speed (tempo)</div>
           <div class="speed-row" id="speedRow"></div>
           <div class="menu-label">Key</div>
@@ -970,13 +960,11 @@ function buildPlayer() {
   $('#tapBtn').onclick = () => { $('#tapOverlay').classList.add('hidden'); P.yt?.playVideo(); };
   $('#skipBtn').onclick = () => { closeMenu(); skip(); };
   const nextSong = () => { skip(); toast(S.room?.queue[0] ? `Next: ${S.room.queue[0].singer} 🎤` : 'Song ended'); };
-  $('#vidNext').onclick = nextSong;
-  $('#fullBtn').onclick = () => { closeMenu(); goFullscreen(); };
+  $('#nextBtn').onclick = nextSong;
   $('#hudSkip').onclick = nextSong;
   $('#hudQr').onclick = toggleHudQr;
   $('#hudQrBox').onclick = toggleHudQr;
   // Real fullscreen (hides browser bars) where supported, e.g. Android Chrome. iPhones use the CSS version.
-  $('#expandBtn').onclick = goFullscreen;
   $('#hudFull').onclick = () => (isFull() ? exitFullscreen() : goFullscreen());
   $('#pauseBtn').onclick = () => {
     if (!P.yt || !P.ready) return;
@@ -1006,7 +994,7 @@ function loadYouTubeApi() {
 function createYT() {
   P.yt = new YT.Player('yt', {
     width: '100%', height: '100%',
-    playerVars: { playsinline: 1, rel: 0, modestbranding: 1, autoplay: 1, fs: 0 },
+    playerVars: { playsinline: 1, rel: 0, modestbranding: 1, autoplay: 1 },
     events: {
       onReady: () => {
         P.ready = true; onPlayerState();

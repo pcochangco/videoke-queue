@@ -12,7 +12,7 @@ Features:
 - **Endless results:** more videos load as you scroll (next pages of the same search; each page uses 1 of the 100 daily searches, so after ~100 results it shows a Load more button; pages are cached)
 - **Survives Wi-Fi/data drops:** the room and video stay on screen with an Offline pill; the song resumes from the same spot when you're back online (or the next song starts if it ended)
 - **Speaker phone opens straight to search.** The first song starts by itself; the video area appears once something plays
-- **⏭ Next** button on the now-singing row for long endings. **⋯ menu**: pause, skip, ⛶ full screen, speed (tempo) 0.5×–1.5×, and "find lower/higher key version" (browsers can't pitch-shift YouTube audio, so this searches for key-shifted uploads)
+- **⏭ Next** button on the now-singing row for long endings. **⋯ menu**: pause, skip, speed (tempo) 0.5×–1.5×, and "find lower/higher key version" (browsers can't pitch-shift YouTube audio, so this searches for key-shifted uploads)
 - **Tap a queued song on the speaker phone to play it now.** Songs ahead of it are removed (asks first)
 - **Ready-made song list:** the Add tab opens with popular karaoke for the guest's country (guessed from time zone and language, no location prompt) and YouTube-style category chips. Lists are cached on the server for 12–24h, so they use very little search quota
 - **Invite from any phone:** the pink 📲 Invite button (top of every screen) opens a big QR code, the room code, and Share/Copy link. Guests can invite more friends too, so the speaker phone doesn't have to
