@@ -178,6 +178,7 @@ async function api(req, res, url) {
       const r = await fetch(`https://www.googleapis.com/youtube/v3/search?${params}`, { signal: AbortSignal.timeout(8000) });
       const j = await r.json();
       if (!r.ok) {
+        console.error('YouTube search error:', r.status, j?.error?.errors?.[0]?.reason, j?.error?.message);
         const quota = JSON.stringify(j).includes('quota');
         return send(res, 503, { error: quota ? 'Daily search limit reached. Paste a YouTube link instead.' : 'Search failed. Paste a YouTube link instead.' });
       }
