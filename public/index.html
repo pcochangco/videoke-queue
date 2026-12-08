@@ -185,7 +185,11 @@
   .sk-line { height: 12px; border-radius: 6px; margin: 4px 0 8px; }
   .sk-line.short { width: 60%; }
   @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-  input[type=search]::-webkit-search-cancel-button { filter: invert(1); opacity: .6; }
+  input[type=search]::-webkit-search-cancel-button { display: none; -webkit-appearance: none; }
+  .search-wrap { position: relative; flex: 1; min-width: 0; }
+  .search-wrap input { padding-right: 44px; }
+  .clear-x { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; padding: 0; border-radius: 50%;
+    background: var(--panel2); color: var(--muted); font-size: 14px; display: flex; align-items: center; justify-content: center; }
   /* ---- YouTube-style search results ---- */
   .yt-results { display: flex; flex-direction: column; gap: 18px; margin: 12px -14px 0; } /* phone: full-width feed */
   .yt-card { cursor: pointer; }
@@ -543,7 +547,10 @@ function buildAdd() {
   const genres = GENRES[REGION] || GENRES._;
   $('#pane-add').innerHTML = `
     <form class="row" id="searchForm">
-      <input id="q" type="search" placeholder="Search karaoke or paste a YouTube link" autocomplete="off" enterkeyhint="search">
+      <div class="search-wrap">
+        <input id="q" type="search" placeholder="Search karaoke or paste a YouTube link" autocomplete="off" enterkeyhint="search">
+        <button type="button" class="clear-x hidden" id="qClear" aria-label="Clear search">✕</button>
+      </div>
       <button class="primary" id="goBtn" aria-label="Search">Search</button>
     </form>
     <div class="chip-bar" id="genreBar">
@@ -555,7 +562,7 @@ function buildAdd() {
   const bar = $('#genreBar');
   bar.querySelectorAll('.chip').forEach((c) => (c.onclick = () => {
     bar.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === c));
-    $('#q').value = '';
+    $('#q').value = ''; $('#qClear')?.classList.add('hidden');
     c.dataset.genre ? runSearch(c.dataset.genre, c.dataset.genre) : loadPopular(true);
   }));
   $('#searchForm').onsubmit = (e) => {
@@ -566,7 +573,15 @@ function buildAdd() {
     $('#q').blur();
     runSearch(q, `Results for “${q}”`);
   };
-  $('#q').addEventListener('input', (e) => { if (!e.target.value) { bar.querySelector('[data-genre=""]').click(); } });
+  const syncX = () => $('#qClear').classList.toggle('hidden', !$('#q').value);
+  $('#q').addEventListener('input', (e) => { syncX(); if (!e.target.value) { bar.querySelector('[data-genre=""]').click(); } });
+  $('#qClear').onclick = () => {
+    $('#q').value = ''; syncX(); $('#q').focus();
+    bar.querySelector('[data-genre=""]').click();
+  };
+  // keep the ✕ in sync when the app fills the box (e.g. key search)
+  new MutationObserver(syncX).observe($('#q'), { attributes: true });
+  $('#q').addEventListener('change', syncX);
 }
 
 function noSearchMsg() {
@@ -1020,6 +1035,7 @@ function findKey(kind) {
   const base = cur.title.replace(/\(.*?\)|\[.*?\]|karaoke|videoke|version|lyrics|hd|minus one|instrumental|official/gi, ' ').replace(/[|\-–—]+/g, ' ').replace(/\s+/g, ' ').trim();
   setTab('add');
   $('#q').value = `${base} karaoke ${kind}`;
+  $('#qClear')?.classList.remove('hidden');
   document.querySelectorAll('#genreBar .chip').forEach((x) => x.classList.remove('on'));
   runSearch(`${base} karaoke ${kind}`, `${kind === 'lower key' ? '♭ Lower' : '♯ Higher'} key: ${base}`);
   $('#pane-add').scrollIntoView({ behavior: 'smooth', block: 'start' });
