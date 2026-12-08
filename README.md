@@ -9,6 +9,7 @@ No more passing the phone around. The phone connected to the Bluetooth speaker p
 3. Tap **Start** on the speaker phone. Songs play back-to-back automatically.
 
 Features:
+- **Ready-made song list:** the Add tab opens with popular karaoke for the guest's country (guessed from time zone and language, no location prompt) and YouTube-style category chips. Lists are cached on the server for 12–24h, so they use very little search quota
 - **Invite from any phone:** the pink 📲 Invite button (top of every screen) opens a big QR code, the room code, and Share/Copy link. Guests can invite more friends too, so the speaker phone doesn't have to
 - **One-phone groups:** the speaker phone can add songs for anyone. In the add popup, tap the 🎤 name pill to pick someone or add a new name (it remembers the last one)
 - Songs play in the order they were added. You can turn on **Fair turns** from the speaker phone (Invite ⚙︎ tab) so everyone sings once before anyone sings twice

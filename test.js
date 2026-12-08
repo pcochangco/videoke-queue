@@ -130,6 +130,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   assert.strictEqual((await call(R)).json.playerOnline, false); ok('player offline detected');
 
   assert.strictEqual((await call('/search?q=hello')).status, 503); ok('search disabled without key');
+  assert.strictEqual((await call('/popular?region=PH')).status, 503); ok('popular feed disabled without key');
   assert.strictEqual((await call('/rooms/ZZZZ')).status, 404); ok('unknown room 404');
 
   const page = await fetch(base + '/r/' + room.code);

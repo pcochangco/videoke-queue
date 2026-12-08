@@ -142,6 +142,18 @@
   .c-for { margin-top: 12px; font-size: 15px; }
   .c-for b { color: var(--accent2); }
   @media (min-width: 900px) { .sheet-wrap { align-items: center; } .sheet { border-radius: 22px; max-width: 460px; } .grab { display: none; } }
+  .chip-bar { display: flex; gap: 8px; overflow-x: auto; margin: 12px -14px 0; padding: 0 14px 2px; scrollbar-width: none; }
+  .chip-bar::-webkit-scrollbar { display: none; }
+  .chip-bar .chip { flex: none; padding: 7px 14px; border-radius: 8px; font-size: 14px; }
+  .chip-bar .chip.on { background: var(--text); color: var(--bg); }
+  .feed-head { font-weight: 700; font-size: 17px; margin: 16px 0 0; }
+  .feed-head:empty { display: none; }
+  .yt-card.sk { pointer-events: none; }
+  .yt-card.sk .yt-thumb, .yt-card.sk .yt-avatar, .sk-line { background: linear-gradient(90deg, var(--panel) 0%, var(--panel2) 50%, var(--panel) 100%); background-size: 200% 100%; animation: shimmer 1.2s infinite linear; }
+  .sk-line { height: 12px; border-radius: 6px; margin: 4px 0 8px; }
+  .sk-line.short { width: 60%; }
+  @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  input[type=search]::-webkit-search-cancel-button { filter: invert(1); opacity: .6; }
   /* ---- YouTube-style search results ---- */
   .yt-results { display: flex; flex-direction: column; gap: 18px; margin: 12px -14px 0; } /* phone: full-width feed */
   .yt-card { cursor: pointer; }
@@ -164,6 +176,7 @@
 
   /* ---- Big screens (laptop / TV) ---- */
   @media (min-width: 900px) {
+    .chip-bar { margin: 14px 0 0; padding: 0; flex-wrap: wrap; }
     main { max-width: 1280px; padding: 16px 28px 60px; }
     .yt-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 28px 16px; margin: 16px 0 0; }
     .yt-thumb { border-radius: 12px; }
@@ -181,7 +194,7 @@
   }
   @media (min-width: 900px) { main:not(:has(.tabs)) { max-width: 640px; } }
   /* guests on a big screen: keep reading width sensible outside search */
-  @media (min-width: 900px) { body:not(.player-mode) #top, body:not(.player-mode) .tabs, body:not(.player-mode) #pane-queue, body:not(.player-mode) #searchForm, body:not(.player-mode) #addHint { max-width: 720px; } }
+  @media (min-width: 900px) { body:not(.player-mode) #top, body:not(.player-mode) .tabs, body:not(.player-mode) #pane-queue, body:not(.player-mode) #searchForm { max-width: 720px; } }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .chips:empty { display: none; }
   .chip { padding: 6px 12px; font-size: 14px; border-radius: 99px; background: var(--panel2); font-weight: 500; }
@@ -383,6 +396,7 @@ function render() {
     LS.del('vq:singer:' + S.code); S.me = null; return renderJoin();
   }
   renderTop(); renderQueue();
+  if (!S.popularLoaded && $('#results')) loadPopular();
   const ft = $('#fairToggle'); if (ft) ft.checked = !!r.fairTurns;
   if (S.role === 'player') onPlayerState();
   const tabBtn = app.querySelector('.tabs [data-tab="queue"]');
@@ -460,42 +474,106 @@ function renderQueue() {
 }
 
 // ================= add a song =================
+// Guess the guest's country without asking for location: time zone first, then language.
+const TZ_REGION = {
+  'Asia/Manila': 'PH', 'Asia/Singapore': 'SG', 'Asia/Jakarta': 'ID', 'Asia/Makassar': 'ID', 'Asia/Kuala_Lumpur': 'MY',
+  'Asia/Bangkok': 'TH', 'Asia/Ho_Chi_Minh': 'VN', 'Asia/Saigon': 'VN', 'Asia/Tokyo': 'JP', 'Asia/Seoul': 'KR',
+  'Asia/Taipei': 'TW', 'Asia/Hong_Kong': 'HK', 'Asia/Kolkata': 'IN', 'Asia/Calcutta': 'IN', 'Asia/Dubai': 'AE',
+  'Asia/Riyadh': 'SA', 'Asia/Qatar': 'QA', 'Europe/London': 'GB', 'Australia/Sydney': 'AU', 'Australia/Melbourne': 'AU',
+  'America/New_York': 'US', 'America/Chicago': 'US', 'America/Denver': 'US', 'America/Los_Angeles': 'US', 'America/Toronto': 'CA',
+};
+function guessRegion() {
+  try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; if (TZ_REGION[tz]) return TZ_REGION[tz]; } catch {}
+  for (const l of navigator.languages || [navigator.language]) { const m = /-([A-Z]{2})$/i.exec(l || ''); if (m) return m[1].toUpperCase(); }
+  return 'US';
+}
+const REGION = guessRegion();
+function regionName(code) {
+  let n = code; try { n = new Intl.DisplayNames(['en'], { type: 'region' }).of(code); } catch {}
+  return ['PH', 'US', 'GB', 'AE', 'NL'].includes(code) ? 'the ' + n : n;
+}
+const GENRES = {
+  PH: ['OPM', 'Love songs', 'Pinoy rock', '90s hits', 'Bisaya songs', 'K-pop', 'Disney'],
+  _: ['Pop', 'Love songs', 'Rock', '90s hits', 'Duets', 'K-pop', 'Disney'],
+};
+
 function buildAdd() {
+  const genres = GENRES[REGION] || GENRES._;
   $('#pane-add').innerHTML = `
     <form class="row" id="searchForm">
-      <input id="q" placeholder="Song title or YouTube link" autocomplete="off" enterkeyhint="search">
-      <button class="primary" id="goBtn">Search</button>
+      <input id="q" type="search" placeholder="Search karaoke or paste a YouTube link" autocomplete="off" enterkeyhint="search">
+      <button class="primary" id="goBtn" aria-label="Search">Search</button>
     </form>
-    <p class="small muted" id="addHint" style="margin-top:8px">Search a song, or paste a link from the YouTube app (Share → Copy link).</p>
+    <div class="chip-bar" id="genreBar">
+      <button type="button" class="chip on" data-genre="">🔥 Popular</button>
+      ${genres.map((g) => `<button type="button" class="chip" data-genre="${esc(g)}">${esc(g)}</button>`).join('')}
+    </div>
+    <div id="feedHead" class="feed-head"></div>
     <div id="results"></div>`;
-  $('#searchForm').onsubmit = async (e) => {
+  const bar = $('#genreBar');
+  bar.querySelectorAll('.chip').forEach((c) => (c.onclick = () => {
+    bar.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === c));
+    $('#q').value = '';
+    c.dataset.genre ? runSearch(c.dataset.genre, c.dataset.genre) : loadPopular(true);
+  }));
+  $('#searchForm').onsubmit = (e) => {
     e.preventDefault();
-    const q = $('#q').value.trim(); if (!q) return;
+    const q = $('#q').value.trim(); if (!q) return loadPopular(true);
     if (/youtu\.?be|^[\w-]{11}$/.test(q)) { confirmAdd({ url: q }, () => { $('#q').value = ''; }); return; }
-    if (S.room && !S.room.searchEnabled) { $('#results').innerHTML = `<div class="banner">Search isn't set up on this server yet. Find the song in the YouTube app, tap Share → Copy link, and paste it here.</div>`; return; }
-    $('#results').innerHTML = '<div class="empty">Searching…</div>';
-    try {
-      const { results } = await api('/search?q=' + encodeURIComponent(q));
-      if (!results.length) { $('#results').innerHTML = '<div class="empty">No results. Try another spelling.</div>'; return; }
-      $('#results').innerHTML = `<div class="yt-results">${results.map((r, i) => {
-        const sub = [esc(r.channel), r.views != null ? fmtViews(r.views) : '', timeAgo(r.publishedAt)].filter(Boolean).join(' · ');
-        return `<div class="yt-card" data-i="${i}" role="button" tabindex="0">
-          <div class="yt-thumb"><img src="${r.thumb || thumb(r.videoId)}" alt="" loading="lazy">
-            ${r.duration ? `<span class="yt-dur">${r.duration}</span>` : ''}
-            <span class="yt-added">✓ Added</span></div>
-          <div class="yt-meta">
-            <div class="yt-avatar" style="background:${avatarColor(r.channel)}">${esc((r.channel || '?').trim()[0] || '?').toUpperCase()}</div>
-            <div class="yt-text"><div class="yt-title">${esc(r.title)}</div><div class="yt-sub">${sub}</div></div>
-            <span class="yt-add">＋</span>
-          </div></div>`;
-      }).join('')}</div>`;
-      $('#results').querySelectorAll('.yt-card').forEach((el) => {
-        const go = () => confirmAdd(results[el.dataset.i], () => el.classList.add('added'));
-        el.onclick = go;
-        el.onkeydown = (e) => { if (e.key === 'Enter') go(); };
-      });
-    } catch (err) { $('#results').innerHTML = `<div class="banner">${esc(err.message)}</div>`; }
+    bar.querySelectorAll('.chip').forEach((x) => x.classList.remove('on'));
+    $('#q').blur();
+    runSearch(q, `Results for “${q}”`);
   };
+  $('#q').addEventListener('input', (e) => { if (!e.target.value) { bar.querySelector('[data-genre=""]').click(); } });
+}
+
+function noSearchMsg() {
+  $('#feedHead').textContent = '';
+  $('#results').innerHTML = `<div class="banner">Search isn't set up on this server yet. Find the song in the YouTube app, tap Share → Copy link, and paste it above.</div>`;
+}
+
+function skeleton() {
+  return `<div class="yt-results">${Array.from({ length: 4 }, () => `<div class="yt-card sk"><div class="yt-thumb"></div><div class="yt-meta"><div class="yt-avatar"></div><div class="yt-text"><div class="sk-line"></div><div class="sk-line short"></div></div></div></div>`).join('')}</div>`;
+}
+
+let feedSeq = 0;
+async function fetchFeed(path, heading) {
+  if (S.room && !S.room.searchEnabled) return noSearchMsg();
+  const seq = ++feedSeq;
+  $('#feedHead').textContent = heading;
+  $('#results').innerHTML = skeleton();
+  try {
+    const { results } = await api(path);
+    if (seq !== feedSeq) return; // a newer search replaced this one
+    if (!results.length) { $('#results').innerHTML = '<div class="empty">No results. Try another spelling.</div>'; return; }
+    renderResults(results);
+  } catch (err) { if (seq === feedSeq) $('#results').innerHTML = `<div class="banner">${esc(err.message)}</div>`; }
+}
+function runSearch(q, heading) { return fetchFeed(`/search?q=${encodeURIComponent(q)}&region=${REGION}`, heading); }
+function loadPopular(force) {
+  if (S.popularLoaded && !force) return;
+  S.popularLoaded = true;
+  return fetchFeed(`/popular?region=${REGION}`, `🔥 Popular karaoke in ${regionName(REGION)}`);
+}
+
+function renderResults(results) {
+  $('#results').innerHTML = `<div class="yt-results">${results.map((r, i) => {
+    const sub = [esc(r.channel), r.views != null ? fmtViews(r.views) : '', timeAgo(r.publishedAt)].filter(Boolean).join(' · ');
+    return `<div class="yt-card" data-i="${i}" role="button" tabindex="0">
+      <div class="yt-thumb"><img src="${r.thumb || thumb(r.videoId)}" alt="" loading="lazy">
+        ${r.duration ? `<span class="yt-dur">${r.duration}</span>` : ''}
+        <span class="yt-added">✓ Added</span></div>
+      <div class="yt-meta">
+        <div class="yt-avatar" style="background:${avatarColor(r.channel)}">${esc((r.channel || '?').trim()[0] || '?').toUpperCase()}</div>
+        <div class="yt-text"><div class="yt-title">${esc(r.title)}</div><div class="yt-sub">${sub}</div></div>
+        <span class="yt-add">＋</span>
+      </div></div>`;
+  }).join('')}</div>`;
+  $('#results').querySelectorAll('.yt-card').forEach((el) => {
+    const go = () => confirmAdd(results[el.dataset.i], () => el.classList.add('added'));
+    el.onclick = go;
+    el.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+  });
 }
 
 async function addSong(song) {

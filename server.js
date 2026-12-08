@@ -114,6 +114,46 @@ async function addDetails(results) {
   } catch {}
 }
 
+// Region-flavored "popular karaoke" feed shown before anyone searches.
+const POPULAR_QUERY = {
+  PH: 'OPM karaoke hits videoke', ID: 'karaoke lagu populer', MY: 'karaoke lagu popular', TH: 'คาราโอเกะ เพลงฮิต',
+  VN: 'karaoke nhạc hot', JP: 'カラオケ 人気曲', KR: '노래방 인기곡', TW: 'KTV 熱門歌曲', HK: 'KTV 熱門歌曲',
+  SG: 'karaoke hits', IN: 'karaoke songs hindi', US: 'karaoke hits', GB: 'karaoke hits', AU: 'karaoke hits',
+};
+
+// One cached YouTube search (search.list + videos.list for length/views).
+async function ytSearch(query, region, max, cacheMs) {
+  const key = `${region}|${max}|${query.toLowerCase()}`;
+  const cached = searchCache.get(key);
+  if (cached && Date.now() - cached.at < cacheMs) return { results: cached.results, cached: true };
+  const params = new URLSearchParams({
+    part: 'snippet', type: 'video', maxResults: String(max), q: query,
+    videoEmbeddable: 'true', videoSyndicated: 'true', key: YT_API_KEY,
+  });
+  if (region) params.set('regionCode', region);
+  try {
+    const r = await fetch(`https://www.googleapis.com/youtube/v3/search?${params}`, { signal: AbortSignal.timeout(8000) });
+    const j = await r.json();
+    if (!r.ok) {
+      console.error('YouTube search error:', r.status, j?.error?.errors?.[0]?.reason, j?.error?.message);
+      const quota = JSON.stringify(j).includes('quota');
+      return { error: quota ? 'Daily search limit reached. Paste a YouTube link instead.' : 'Search failed. Paste a YouTube link instead.' };
+    }
+    const results = (j.items || []).map((it) => ({
+      videoId: it.id.videoId,
+      title: decode(it.snippet.title),
+      channel: decode(it.snippet.channelTitle),
+      thumb: it.snippet.thumbnails?.high?.url || it.snippet.thumbnails?.medium?.url || it.snippet.thumbnails?.default?.url,
+      publishedAt: it.snippet.publishedAt,
+    }));
+    await addDetails(results);
+    searchCache.set(key, { at: Date.now(), results });
+    return { results };
+  } catch {
+    return { error: 'Search failed. Paste a YouTube link instead.' };
+  }
+}
+
 // ---------- room logic ----------
 function touch(room) { room.lastActive = Date.now(); }
 
@@ -188,39 +228,20 @@ async function api(req, res, url) {
 
   if (req.method === 'GET' && parts[1] === 'ping') return send(res, 200, { ok: true });
 
-  if (req.method === 'GET' && parts[1] === 'search') {
+  if (req.method === 'GET' && (parts[1] === 'search' || parts[1] === 'popular')) {
     if (!YT_API_KEY) return send(res, 503, { error: 'Search is not set up. Paste a YouTube link instead.' });
-    const q = (url.searchParams.get('q') || '').trim().slice(0, 100);
-    if (!q) return send(res, 400, { error: 'Type a song name.' });
-    const query = /karaoke|videoke|minus one|instrumental/i.test(q) ? q : `${q} karaoke`;
-    const key = query.toLowerCase();
-    const cached = searchCache.get(key);
-    if (cached && Date.now() - cached.at < SEARCH_CACHE_MS) return send(res, 200, { results: cached.results, cached: true });
-    const params = new URLSearchParams({
-      part: 'snippet', type: 'video', maxResults: '15', q: query,
-      videoEmbeddable: 'true', videoSyndicated: 'true', key: YT_API_KEY,
-    });
-    try {
-      const r = await fetch(`https://www.googleapis.com/youtube/v3/search?${params}`, { signal: AbortSignal.timeout(8000) });
-      const j = await r.json();
-      if (!r.ok) {
-        console.error('YouTube search error:', r.status, j?.error?.errors?.[0]?.reason, j?.error?.message);
-        const quota = JSON.stringify(j).includes('quota');
-        return send(res, 503, { error: quota ? 'Daily search limit reached. Paste a YouTube link instead.' : 'Search failed. Paste a YouTube link instead.' });
-      }
-      const results = (j.items || []).map((it) => ({
-        videoId: it.id.videoId,
-        title: decode(it.snippet.title),
-        channel: decode(it.snippet.channelTitle),
-        thumb: it.snippet.thumbnails?.high?.url || it.snippet.thumbnails?.medium?.url || it.snippet.thumbnails?.default?.url,
-        publishedAt: it.snippet.publishedAt,
-      }));
-      await addDetails(results);
-      searchCache.set(key, { at: Date.now(), results });
-      return send(res, 200, { results });
-    } catch {
-      return send(res, 503, { error: 'Search failed. Paste a YouTube link instead.' });
+    const region = /^[A-Z]{2}$/.test(url.searchParams.get('region') || '') ? url.searchParams.get('region') : '';
+    let query, max = 15, cacheMs = SEARCH_CACHE_MS;
+    if (parts[1] === 'popular') {
+      query = POPULAR_QUERY[region] || 'karaoke hits';
+      max = 24; cacheMs = 12 * 60 * 60 * 1000;
+    } else {
+      const q = (url.searchParams.get('q') || '').trim().slice(0, 100);
+      if (!q) return send(res, 400, { error: 'Type a song name.' });
+      query = /karaoke|videoke|minus one|instrumental/i.test(q) ? q : `${q} karaoke`;
     }
+    const out = await ytSearch(query, region, max, cacheMs);
+    return out.error ? send(res, 503, out) : send(res, 200, out);
   }
 
   if (req.method === 'POST' && parts[1] === 'rooms' && parts.length === 2) {
