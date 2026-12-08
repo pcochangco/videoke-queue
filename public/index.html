@@ -175,6 +175,10 @@
   .jump-song img { width: 96px; height: 54px; object-fit: cover; border-radius: 8px; flex: none; }
   .jump-song .s { color: var(--accent2); font-weight: 700; font-size: 14px; }
   .jump-song .t { font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .to-top { position: fixed; right: 16px; bottom: calc(22px + env(safe-area-inset-bottom)); z-index: 26; width: 48px; height: 48px; padding: 0;
+    border-radius: 50%; background: var(--text); color: var(--bg); font-size: 22px; font-weight: 800; box-shadow: 0 6px 20px rgba(0,0,0,.45);
+    opacity: 0; transform: translateY(12px) scale(.9); pointer-events: none; transition: opacity .2s, transform .2s; }
+  .to-top.show { opacity: 1; transform: none; pointer-events: auto; }
   .net-pill { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 45;
     background: rgba(20,16,40,.92); border: 1px solid var(--line); color: var(--text); padding: 8px 14px; border-radius: 99px;
     font-size: 13px; font-weight: 600; white-space: nowrap; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
@@ -257,6 +261,7 @@
 <body>
 <main id="app"></main>
 <div id="toast" class="toast"></div>
+<button id="toTop" class="to-top" aria-label="Back to top">↑</button>
 <div id="netPill" class="net-pill hidden">📶 Offline: will resume when you're back online</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
@@ -1118,6 +1123,15 @@ async function keepAwake() {
   if (!P.started || !('wakeLock' in navigator)) return;
   try { P.wake = await navigator.wakeLock.request('screen'); } catch {}
 }
+
+// ---------- back-to-top button ----------
+(() => {
+  const btn = $('#toTop');
+  let ticking = false;
+  const update = () => { ticking = false; btn.classList.toggle('show', window.scrollY > 700 && !isFull()); };
+  window.addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(update); } }, { passive: true });
+  btn.onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' });
+})();
 
 // ---------- connection lost / back ----------
 function setNet(online) {
