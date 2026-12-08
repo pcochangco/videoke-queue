@@ -106,8 +106,8 @@
 
   /* Speaker phone turned sideways → video fills the screen */
   @media (orientation: landscape) and (max-height: 600px) {
-    body.player-mode { overflow: hidden; }
-    body.player-mode .stage { position: fixed; inset: 0; width: 100vw; height: 100dvh; aspect-ratio: auto;
+    body.player-mode:has(.stage:not(.idle)) { overflow: hidden; }
+    body.player-mode .stage:not(.idle) { position: fixed; inset: 0; width: 100vw; height: 100dvh; aspect-ratio: auto;
       border-radius: 0; z-index: 15; }
     body.player-mode .hud { display: flex; position: absolute; top: 0; left: 0; right: 0; z-index: 3;
       justify-content: space-between; align-items: flex-start; gap: 8px; padding: 8px max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
@@ -142,6 +142,32 @@
   .c-for { margin-top: 12px; font-size: 15px; }
   .c-for b { color: var(--accent2); }
   @media (min-width: 900px) { .sheet-wrap { align-items: center; } .sheet { border-radius: 22px; max-width: 460px; } .grab { display: none; } }
+  /* speaker phone: video area collapses until a song plays */
+  .stage.idle { height: 0; aspect-ratio: auto; }
+  .idle-ov { display: none; }
+  .now-row { display: flex; align-items: center; gap: 10px; background: var(--panel); border-radius: var(--radius); padding: 10px 6px 10px 14px; margin-top: 10px; }
+  .now-text { flex: 1; min-width: 0; }
+  .now-line { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+  .now-who { font-weight: 800; color: var(--accent2); white-space: nowrap; }
+  .now-song { color: var(--text); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .now-next { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .now-next b { color: var(--text); font-weight: 600; }
+  .menu-wrap { position: relative; flex: none; }
+  .more-btn { background: transparent; font-size: 22px; padding: 4px 12px; line-height: 1; color: var(--text); }
+  .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 25; width: 250px; background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 14px; padding: 6px; box-shadow: 0 12px 36px rgba(0,0,0,.5); }
+  .menu > button { display: block; width: 100%; text-align: left; background: transparent; padding: 11px 12px; font-weight: 500; border-radius: 10px; }
+  .menu > button:active, .menu > button:hover { background: var(--line); }
+  .menu-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); padding: 10px 12px 4px; }
+  .speed-row { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 8px 6px; }
+  .speed-row button { padding: 6px 10px; font-size: 13px; border-radius: 8px; background: var(--panel); }
+  .speed-row button.on { background: var(--accent); color: #fff; }
+  .jumpable { cursor: pointer; }
+  .jumpable:active { background: var(--panel2); }
+  .jump-song { display: flex; gap: 12px; align-items: center; margin-top: 12px; background: var(--panel2); padding: 10px; border-radius: 12px; }
+  .jump-song img { width: 96px; height: 54px; object-fit: cover; border-radius: 8px; flex: none; }
+  .jump-song .s { color: var(--accent2); font-weight: 700; font-size: 14px; }
+  .jump-song .t { font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .chip-bar { display: flex; gap: 8px; overflow-x: auto; margin: 12px -14px 0; padding: 0 14px 2px; scrollbar-width: none; }
   .chip-bar::-webkit-scrollbar { display: none; }
   .chip-bar .chip { flex: none; padding: 7px 14px; border-radius: 8px; font-size: 14px; }
@@ -190,6 +216,8 @@
     body.player-mode #top { grid-column: 1; grid-row: 2 / span 5; position: sticky; top: 12px; }
     body.player-mode .tabs, body.player-mode main > section { grid-column: 2; }
     body.player-mode .tabs { margin-top: 0; }
+    body.player-mode .stage.idle { height: auto; aspect-ratio: 16/9; }
+    body.player-mode .stage.idle .idle-ov { display: flex; }
     body.player-mode .yt-results { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
   }
   @media (min-width: 900px) { main:not(:has(.tabs)) { max-width: 640px; } }
@@ -408,11 +436,14 @@ function renderTop() {
   const r = S.room, cur = r.current;
   if (S.role === 'player') {
     const el = $('#nowInfo'); if (!el) return;
-    el.innerHTML = cur
-      ? `<div class="now"><div style="min-width:0"><div class="small muted">Now singing</div><div class="who">${esc(cur.singer)}</div><div class="song">${esc(cur.title)}</div></div></div>`
-      : `<div class="muted">${r.queue.length ? 'Ready to start.' : 'Queue is empty. Add a song or invite friends.'}</div>`;
     const next = r.queue[0];
-    $('#nextInfo').innerHTML = next ? `Up next: <b style="color:var(--text)">${esc(next.singer)}</b> · ${esc(next.title)}` : '';
+    $('.stage').classList.toggle('idle', !cur);
+    $('#nowRow').classList.toggle('hidden', !cur);
+    if (!cur) closeMenu();
+    el.innerHTML = cur
+      ? `<div class="now-line"><span class="now-who">🎤 ${esc(cur.singer)}</span><span class="now-song">${esc(cur.title)}</span></div>
+         ${next ? `<div class="now-next">Next: <b>${esc(next.singer)}</b> · ${esc(next.title)}</div>` : ''}`
+      : '';
     $('#hudNow').innerHTML = (cur ? `🎤 <b>${esc(cur.singer)}</b>` : '') + (next ? `<span class="hud-next">Next: ${esc(next.singer)}</span>` : '');
     return;
   }
@@ -448,7 +479,7 @@ function renderQueue() {
   } else {
     el.innerHTML = `<ul class="list">${r.queue.map((q, i) => {
       const mine = q.singerId === S.me?.singerId;
-      return `<li class="item ${mine ? 'mine' : ''}">
+      return `<li class="item ${mine ? 'mine' : ''} ${isHost ? 'jumpable' : ''}" data-jump="${q.id}" data-idx="${i}">
         <div class="num">${q.reserved ? '⭐' : i + 1}</div>
         <img src="${thumb(q.videoId)}" alt="" loading="lazy">
         <div class="meta"><div class="s">${esc(q.singer)}${mine ? ' (you)' : ''}</div><div class="t">${esc(q.title)}</div></div>
@@ -457,6 +488,7 @@ function renderQueue() {
           ${isHost || mine ? `<button class="icon ghost" data-remove="${q.id}" title="Remove">✕</button>` : ''}
         </div></li>`;
     }).join('')}</ul>
+    ${isHost ? '<p class="small muted" style="text-align:center;margin-bottom:0">Tap a song to play it now.</p>' : ''}
     <p class="small muted" style="text-align:center">${r.fairTurns ? 'Fair turns on: everyone gets one song before anyone gets a second.' : 'Songs play in the order they were added.'}</p>`;
   }
   if (r.history.length) {
@@ -464,6 +496,10 @@ function renderQueue() {
       `<li class="item" style="opacity:.6"><img src="${thumb(h.videoId)}" alt="" loading="lazy"><div class="meta"><div class="s">${esc(h.singer)}</div><div class="t">${esc(h.title)}</div></div>
        <div class="acts"><button class="icon ghost" data-again="${h.videoId}" data-title="${esc(h.title)}" data-singer="${esc(h.singer)}" title="Sing this again">＋</button></div></li>`).join('')}</ul>`;
   }
+  if (isHost) el.querySelectorAll('.jumpable').forEach((li) => (li.onclick = (e) => {
+    if (e.target.closest('button')) return;
+    confirmJump(r.queue[Number(li.dataset.idx)], Number(li.dataset.idx));
+  }));
   el.querySelectorAll('[data-remove]').forEach((b) => (b.onclick = async () => {
     try { await api(`/rooms/${S.code}/remove`, { ...auth(), itemId: b.dataset.remove }); } catch (err) { toast(err.message); }
   }));
@@ -648,6 +684,40 @@ function confirmAdd(song, onAdded) {
   };
 }
 function closeConfirm() { $('#confirmSheet')?.remove(); }
+
+function confirmJump(item, idx) {
+  if (!item) return;
+  closeConfirm();
+  const cur = S.room.current;
+  const lines = [];
+  if (idx > 0) lines.push(`The ${idx === 1 ? 'song' : idx + ' songs'} before it will be <b>removed</b> from the queue.`);
+  if (cur) lines.push(`"${esc(cur.title.slice(0, 50))}" will stop.`);
+  const wrap = document.createElement('div');
+  wrap.id = 'confirmSheet'; wrap.className = 'sheet-wrap';
+  wrap.innerHTML = `
+    <div class="sheet confirm" role="dialog" aria-label="Play this now?">
+      <div class="grab"></div>
+      <div class="c-title" style="margin-top:0">Play this now?</div>
+      <div class="jump-song"><img src="${thumb(item.videoId)}" alt=""><div style="min-width:0"><div class="s">${esc(item.singer)}</div><div class="t">${esc(item.title)}</div></div></div>
+      ${lines.length ? `<p class="small muted" style="margin:10px 0 0">${lines.join(' ')}</p>` : ''}
+      <div class="row" style="margin-top:16px">
+        <button class="ghost big" id="jCancel" style="flex:1">Cancel</button>
+        <button class="primary big" id="jGo" style="flex:1.4">▶ Play now</button>
+      </div>
+    </div>`;
+  document.body.appendChild(wrap);
+  requestAnimationFrame(() => wrap.classList.add('open'));
+  $('#jCancel').onclick = closeConfirm;
+  wrap.onclick = (e) => { if (e.target === wrap) closeConfirm(); };
+  $('#jGo').onclick = async (e) => {
+    e.currentTarget.disabled = true;
+    try {
+      await api(`/rooms/${S.code}/jump`, { ...auth(), itemId: item.id });
+      closeConfirm();
+      toast(`Now playing: ${item.singer}`);
+    } catch (err) { toast(err.message); closeConfirm(); }
+  };
+}
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeConfirm(); });
 
 // Who the speaker phone is adding songs for: last picked, else the host's own name.
@@ -764,17 +834,13 @@ function closeInvite() { $('#inviteSheet')?.remove(); }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeInvite(); });
 
 // ================= player (speaker phone) =================
-const P = { yt: null, ready: false, started: false, loadedItem: undefined, advancing: false, stallTimer: null, wake: null };
+const P = { yt: null, ready: false, started: true, loadedItem: undefined, advancing: false, stallTimer: null, wake: null };
 
 function buildPlayer() {
   $('#top').innerHTML = `
-    <div class="stage">
+    <div class="stage idle">
       <div id="yt"></div>
-      <div class="overlay" id="startOverlay">
-        <div class="title">🔊 Connect to the speaker, then tap Start</div>
-        <button class="primary big" id="startBtn" style="max-width:260px">Start</button>
-        <p class="small muted" style="margin:10px 0 0">Keep this page open while singing.</p>
-      </div>
+      <div class="overlay idle-ov" id="idleOverlay"><div style="font-size:40px">🎤</div><div class="title" style="margin-bottom:0">Pick a song to start</div></div>
       <div class="overlay hidden" id="tapOverlay">
         <div class="title" id="tapTitle">Tap to play</div>
         <button class="primary big" id="tapBtn" style="max-width:260px">▶ Play</button>
@@ -790,17 +856,23 @@ function buildPlayer() {
       <div class="hud-qr hidden" id="hudQrBox"><div id="qrMini"></div><div class="code">${S.code}</div><div class="hud-qr-hint">Scan to add songs</div></div>
     </div>
     <div id="inlineInvite"></div>
-    <div class="card" style="margin-top:10px">
-      <div id="nowInfo"></div>
-      <div class="controls">
-        <button class="ghost" id="pauseBtn">⏯ Pause</button>
-        <button class="ghost" id="skipBtn">⏭ Skip</button>
+    <div class="now-row hidden" id="nowRow">
+      <div class="now-text" id="nowInfo"></div>
+      <div class="menu-wrap">
+        <button class="more-btn" id="moreBtn" aria-label="Player options">⋯</button>
+        <div class="menu hidden" id="moreMenu">
+          <button id="pauseBtn">⏸ Pause</button>
+          <button id="skipBtn">⏭ Skip to next song</button>
+          <div class="menu-label">Speed (tempo)</div>
+          <div class="speed-row" id="speedRow"></div>
+          <div class="menu-label">Key</div>
+          <button id="keyDown">♭ Find lower key version</button>
+          <button id="keyUp">♯ Find higher key version</button>
+        </div>
       </div>
-      <p class="small muted" id="nextInfo" style="margin:10px 0 0"></p>
     </div>`;
-  $('#startBtn').onclick = startPlayer;
   $('#tapBtn').onclick = () => { $('#tapOverlay').classList.add('hidden'); P.yt?.playVideo(); };
-  $('#skipBtn').onclick = () => skip();
+  $('#skipBtn').onclick = () => { closeMenu(); skip(); };
   $('#hudSkip').onclick = () => skip();
   $('#hudQr').onclick = toggleHudQr;
   $('#hudQrBox').onclick = toggleHudQr;
@@ -812,7 +884,15 @@ function buildPlayer() {
   $('#pauseBtn').onclick = () => {
     if (!P.yt || !P.ready) return;
     P.yt.getPlayerState() === YT.PlayerState.PLAYING ? P.yt.pauseVideo() : P.yt.playVideo();
+    closeMenu();
   };
+  $('#moreBtn').onclick = (e) => { e.stopPropagation(); $('#moreMenu').classList.contains('hidden') ? openMenu() : closeMenu(); };
+  $('#moreMenu').onclick = (e) => e.stopPropagation();
+  document.addEventListener('click', closeMenu);
+  $('#keyDown').onclick = () => findKey('lower key');
+  $('#keyUp').onclick = () => findKey('higher key');
+  // Phones need one tap on the page before sound can play; keep the screen awake from then on.
+  document.addEventListener('pointerdown', () => { keepAwake(); }, { once: true });
   loadYouTubeApi();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
   setInterval(() => fetch('/api/ping').catch(() => {}), 4 * 60 * 1000); // keep free hosting awake
@@ -845,15 +925,6 @@ function createYT() {
   });
 }
 
-async function startPlayer() {
-  $('#startOverlay').classList.add('hidden');
-  P.started = true;
-  keepAwake();
-  // Unlock audio with this tap: play whatever is current, or pull the first song.
-  if (S.room?.current && P.ready) { P.loadedItem = undefined; onPlayerState(); }
-  else if (S.room?.queue.length) goNext();
-}
-
 async function goNext() {
   if (P.advancing) return;
   P.advancing = true;
@@ -874,6 +945,7 @@ function onPlayerState() {
   clearTimeout(P.stallTimer);
   if (!cur) { P.yt.stopVideo(); return; }
   P.yt.loadVideoById(cur.videoId);
+  P.rate = 1;
   // Some phones block autoplay of the next video; offer a tap if it doesn't start.
   P.stallTimer = setTimeout(() => {
     const st = P.yt.getPlayerState?.();
@@ -881,7 +953,35 @@ function onPlayerState() {
       $('#tapTitle').innerHTML = `Up next: <span style="color:var(--accent2)">${esc(cur.singer)}</span><br><span class="small muted">${esc(cur.title)}</span>`;
       $('#tapOverlay').classList.remove('hidden');
     }
-  }, 4000);
+  }, 3000);
+}
+
+// ---------- ⋯ menu: pause / skip / speed / key ----------
+function openMenu() {
+  const rates = (P.yt?.getAvailablePlaybackRates?.() || [0.75, 1, 1.25]).filter((x) => x >= 0.5 && x <= 1.5);
+  const cur = P.yt?.getPlaybackRate?.() || 1;
+  $('#speedRow').innerHTML = rates.map((x) => `<button class="${x === cur ? 'on' : ''}" data-rate="${x}">${x === 1 ? 'Normal' : x + '×'}</button>`).join('');
+  $('#speedRow').querySelectorAll('button').forEach((b) => (b.onclick = () => {
+    P.yt?.setPlaybackRate?.(Number(b.dataset.rate));
+    toast(Number(b.dataset.rate) === 1 ? 'Normal speed' : `Speed ${b.dataset.rate}×`);
+    closeMenu();
+  }));
+  const playing = P.yt?.getPlayerState?.() === YT.PlayerState.PLAYING;
+  $('#pauseBtn').textContent = playing ? '⏸ Pause' : '▶ Play';
+  $('#moreMenu').classList.remove('hidden');
+}
+function closeMenu() { $('#moreMenu')?.classList.add('hidden'); }
+
+// Browsers can't change the pitch of a YouTube video, so find a key-shifted upload instead.
+function findKey(kind) {
+  closeMenu();
+  const cur = S.room?.current; if (!cur) return;
+  const base = cur.title.replace(/\(.*?\)|\[.*?\]|karaoke|videoke|version|lyrics|hd|minus one|instrumental|official/gi, ' ').replace(/[|\-–—]+/g, ' ').replace(/\s+/g, ' ').trim();
+  setTab('add');
+  $('#q').value = `${base} karaoke ${kind}`;
+  document.querySelectorAll('#genreBar .chip').forEach((x) => x.classList.remove('on'));
+  runSearch(`${base} karaoke ${kind}`, `${kind === 'lower key' ? '♭ Lower' : '♯ Higher'} key: ${base}`);
+  $('#pane-add').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 async function keepAwake() {

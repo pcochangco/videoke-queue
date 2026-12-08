@@ -123,6 +123,18 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   st = (await call(R)).json;
   assert.strictEqual(st.queue.find((q) => q.title === 'x').singerId, ana.singerId); ok('guests cannot add for others');
 
+  // Jump: speaker phone taps the 3rd song → it plays, the 2 before it are removed
+  st = (await call(R)).json;
+  const before = st.queue.map((q) => q.id);
+  assert.strictEqual((await call(R + '/jump', { ...ana, itemId: before[2] })).status, 403); ok('guest cannot jump');
+  const prevCurrent = st.current.id;
+  const jr = await call(R + '/jump', { hostToken: room.hostToken, itemId: before[2] });
+  assert.strictEqual(jr.json.removed, 2);
+  st = (await call(R)).json;
+  assert.strictEqual(st.current.id, before[2]);
+  assert.deepStrictEqual(st.queue.map((q) => q.id), before.slice(3));
+  assert.strictEqual(st.history[0].id, prevCurrent); ok('jump plays song and removes the ones before it');
+
   await wait(100);
   assert(guestStream.events.length >= 8, 'live updates received'); ok(`live updates pushed (${guestStream.events.length})`);
 

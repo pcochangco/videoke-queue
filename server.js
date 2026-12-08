@@ -344,6 +344,22 @@ async function api(req, res, url) {
     return send(res, 200, { ok: true, fairTurns: room.fairTurns });
   }
 
+  // Speaker phone jumps to a queued song: it plays now, and every song that
+  // was ahead of it in line is removed.
+  if (action === 'jump') {
+    if (!isHost) return send(res, 403, { error: 'Only the speaker phone can do that.' });
+    const order = orderedQueue(room);
+    const idx = order.findIndex((q) => q.id === body.itemId);
+    if (idx < 0) return send(res, 404, { error: 'Song not in queue.' });
+    const removed = new Set(order.slice(0, idx + 1).map((q) => q.id));
+    const target = order[idx];
+    room.queue = room.queue.filter((q) => !removed.has(q.id));
+    if (room.current) room.history.push(room.current);
+    room.current = target;
+    broadcast(room);
+    return send(res, 200, { ok: true, removed: idx });
+  }
+
   if (action === 'reserve') {
     if (!isHost) return send(res, 403, { error: 'Only the host can do that.' });
     const item = room.queue.find((q) => q.id === body.itemId);
