@@ -79,14 +79,14 @@
 
   .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%);
     background: #fff; color: #111; padding: 12px 18px; border-radius: 12px; font-weight: 600; font-size: 15px;
-    max-width: 92vw; box-shadow: 0 8px 30px rgba(0,0,0,.4); z-index: 10; opacity: 0; transition: opacity .2s; pointer-events: none; }
+    max-width: 92vw; box-shadow: 0 8px 30px rgba(0,0,0,.4); z-index: 40; opacity: 0; transition: opacity .2s; pointer-events: none; }
   .toast.show { opacity: 1; }
   .banner { background: rgba(255,61,139,.12); border: 1px solid rgba(255,61,139,.35); color: #ffc2da; padding: 10px 12px; border-radius: 12px; font-size: 14px; margin: 10px 0; }
   .hidden { display: none !important; }
   .invite-btn { background: var(--accent); color: #fff; padding: 8px 12px; border-radius: 99px; font-size: 15px; display: flex; gap: 8px; align-items: center; }
   .invite-btn .code { color: #fff; font-size: 15px; letter-spacing: 2px; }
   .invite-nudge { width: 100%; margin: 4px 0 8px; font-size: 15px; }
-  .sheet-wrap { position: fixed; inset: 0; background: rgba(5,4,12,0); z-index: 20; display: flex; align-items: flex-end; justify-content: center; transition: background .2s; }
+  .sheet-wrap { position: fixed; inset: 0; background: rgba(5,4,12,0); z-index: 30; display: flex; align-items: flex-end; justify-content: center; transition: background .2s; }
   .sheet-wrap.open { background: rgba(5,4,12,.7); }
   .sheet { width: 100%; max-width: 520px; background: var(--panel); border-radius: 22px 22px 0 0; padding: 10px 18px calc(18px + env(safe-area-inset-bottom));
     text-align: center; transform: translateY(100%); transition: transform .25s ease-out; max-height: 95dvh; overflow: auto; }
@@ -96,6 +96,39 @@
   .qr-big { --qr: 240px; background: #fff; padding: 14px; border-radius: 18px; display: inline-block; line-height: 0; margin-bottom: 12px; }
   .qr-big img, .qr-big canvas { width: var(--qr) !important; height: var(--qr) !important; }
   .code-big { font-size: 44px; margin-top: 2px; }
+  .inline-invite { position: relative; display: flex; gap: 14px; align-items: center; margin-top: 10px; }
+  .qr-inline { padding: 8px; border-radius: 12px; margin: 0; flex: none; }
+  .ii-side { flex: 1; min-width: 0; padding-right: 22px; }
+  .ii-close { position: absolute; top: 6px; right: 6px; background: transparent; padding: 6px 10px; color: var(--muted); }
+
+  /* landscape HUD (hidden in portrait) */
+  .hud, .hud-qr { display: none; }
+
+  /* Speaker phone turned sideways → video fills the screen */
+  @media (orientation: landscape) and (max-height: 600px) {
+    body.player-mode { overflow: hidden; }
+    body.player-mode .stage { position: fixed; inset: 0; width: 100vw; height: 100dvh; aspect-ratio: auto;
+      border-radius: 0; z-index: 15; }
+    body.player-mode .hud { display: flex; position: absolute; top: 0; left: 0; right: 0; z-index: 3;
+      justify-content: space-between; align-items: flex-start; gap: 8px; padding: 8px max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
+      pointer-events: none; }
+    body.player-mode .hud > * { pointer-events: auto; }
+    body.player-mode .hud-qr:not(.hidden) { display: flex; }
+  }
+  .hud-now { background: rgba(0,0,0,.55); padding: 6px 12px; border-radius: 99px; font-size: 14px; display: flex; gap: 10px; align-items: center; max-width: 55vw; white-space: nowrap; overflow: hidden; }
+  .hud-now:empty { display: none; }
+  .hud-now b { color: var(--accent2); }
+  .hud-next { color: #ddd; opacity: .85; overflow: hidden; text-overflow: ellipsis; }
+  .hud-btns { display: flex; gap: 6px; }
+  .hud-btns button { background: rgba(0,0,0,.55); padding: 7px 12px; font-size: 14px; border-radius: 99px; }
+  .hud-btns .code { color: #fff; font-size: 13px; letter-spacing: 2px; }
+  .hud-qr { position: absolute; right: max(10px, env(safe-area-inset-right)); top: 50px; z-index: 3; flex-direction: column; align-items: center;
+    background: #fff; color: #111; padding: 8px 8px 6px; border-radius: 12px; line-height: 1; box-shadow: 0 6px 24px rgba(0,0,0,.5); cursor: pointer; }
+  .hud-qr .code { color: #111; font-size: 18px; margin-top: 4px; letter-spacing: 3px; }
+  .hud-qr-hint { font-size: 10px; color: #555; margin-top: 2px; }
+  #qrMini { line-height: 0; }
+  #qrMini img, #qrMini canvas { width: 110px !important; height: 110px !important; }
+  button.copied { white-space: nowrap; background: var(--ok) !important; color: #06281a !important; border-color: var(--ok) !important; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .chips:empty { display: none; }
   .chip { padding: 6px 12px; font-size: 14px; border-radius: 99px; background: var(--panel2); font-weight: 500; }
@@ -244,6 +277,7 @@ function enterRoom() {
     <section id="pane-settings"></section>`;
   app.querySelectorAll('.tabs button').forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
   $('#inviteBtn').onclick = openInvite;
+  document.body.classList.toggle('player-mode', S.role === 'player');
   if (S.role === 'player') { buildPlayer(); buildSettings(); }
   buildAdd();
   setTab('add');
@@ -295,6 +329,7 @@ function renderTop() {
       : `<div class="muted">${r.queue.length ? 'Ready to start.' : 'Queue is empty. Add a song or invite friends.'}</div>`;
     const next = r.queue[0];
     $('#nextInfo').innerHTML = next ? `Up next: <b style="color:var(--text)">${esc(next.singer)}</b> · ${esc(next.title)}` : '';
+    $('#hudNow').innerHTML = (cur ? `🎤 <b>${esc(cur.singer)}</b>` : '') + (next ? `<span class="hud-next">Next: ${esc(next.singer)}</span>` : '');
     return;
   }
   const mine = cur && S.me && cur.singerId === S.me.singerId;
@@ -427,14 +462,66 @@ function buildSettings() {
 async function shareLink() {
   const data = { title: 'Join our videoke! 🎤', text: `Add your songs to our videoke queue 🎤 Room ${S.code}`, url: roomUrl() };
   if (navigator.share) { try { await navigator.share(data); return; } catch (e) { if (e.name === 'AbortError') return; } }
-  copyLink();
+  copyLink({ currentTarget: null });
 }
-async function copyLink() {
-  try { await navigator.clipboard.writeText(roomUrl()); toast('Link copied. Paste it in your group chat'); }
-  catch { toast(roomUrl(), 6000); }
+async function copyLink(e) {
+  const btn = e?.currentTarget;
+  let ok = false;
+  try { await navigator.clipboard.writeText(roomUrl()); ok = true; }
+  catch {
+    // Fallback for browsers that block the clipboard API
+    const ta = document.createElement('textarea');
+    ta.value = roomUrl(); ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+    document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, 9999);
+    try { ok = document.execCommand('copy'); } catch {}
+    ta.remove();
+  }
+  if (ok) {
+    toast('✓ Link copied. Paste it in your group chat');
+    if (btn) {
+      const old = btn.textContent;
+      btn.textContent = '✓ Copied'; btn.classList.add('copied');
+      setTimeout(() => { btn.textContent = old; btn.classList.remove('copied'); }, 2000);
+    }
+  } else toast(roomUrl(), 6000);
+}
+
+function makeQR(el, px) {
+  try {
+    el.innerHTML = '';
+    new QRCode(el, { text: roomUrl(), width: px * 2, height: px * 2, correctLevel: QRCode.CorrectLevel.M });
+    el.style.setProperty('--qr', px + 'px');
+  } catch { el.classList.add('hidden'); }
+}
+
+// Speaker phone: invite panel opens right under the video so the player stays in view.
+function toggleInlineInvite(force) {
+  const box = $('#inlineInvite'); if (!box) return;
+  const show = force ?? !box.innerHTML;
+  if (!show) { box.innerHTML = ''; return; }
+  box.innerHTML = `
+    <div class="card inline-invite">
+      <div id="qrInline" class="qr-big qr-inline"></div>
+      <div class="ii-side">
+        <div class="small muted">Scan to join, or enter code at <b style="color:var(--text)">${esc(location.host)}</b></div>
+        <div class="code" style="font-size:32px">${S.code}</div>
+        <div class="row" style="margin-top:8px"><button class="primary icon" id="iiShare" style="flex:1">Share</button><button class="ghost icon" id="iiCopy" style="flex:1">Copy</button></div>
+      </div>
+      <button class="ii-close" id="iiClose" aria-label="Close">✕</button>
+    </div>`;
+  makeQR($('#qrInline'), 118);
+  $('#iiShare').onclick = shareLink; $('#iiCopy').onclick = copyLink;
+  $('#iiClose').onclick = () => toggleInlineInvite(false);
+}
+
+function toggleHudQr() {
+  const box = $('#hudQrBox');
+  box.classList.toggle('hidden');
+  if (!box.classList.contains('hidden') && !$('#qrMini').innerHTML) makeQR($('#qrMini'), 110);
 }
 
 function openInvite() {
+  if (S.role === 'player') return toggleInlineInvite();
   closeInvite();
   const sheet = document.createElement('div');
   sheet.id = 'inviteSheet'; sheet.className = 'sheet-wrap';
@@ -456,11 +543,7 @@ function openInvite() {
     </div>`;
   document.body.appendChild(sheet);
   requestAnimationFrame(() => sheet.classList.add('open'));
-  try {
-    const size = Math.min(260, window.innerWidth - 120);
-    new QRCode($('#qrBig'), { text: roomUrl(), width: size * 2, height: size * 2, correctLevel: QRCode.CorrectLevel.M });
-    $('#qrBig').style.setProperty('--qr', size + 'px');
-  } catch { $('#qrBig').classList.add('hidden'); }
+  makeQR($('#qrBig'), Math.min(260, window.innerWidth - 120));
   $('#sheetShare').onclick = shareLink;
   $('#sheetCopy').onclick = copyLink;
   $('#sheetClose').onclick = closeInvite;
@@ -485,7 +568,17 @@ function buildPlayer() {
         <div class="title" id="tapTitle">Tap to play</div>
         <button class="primary big" id="tapBtn" style="max-width:260px">▶ Play</button>
       </div>
+      <div class="hud" id="hud">
+        <div class="hud-now" id="hudNow"></div>
+        <div class="hud-btns">
+          <button id="hudQr">📲 <span class="code">${S.code}</span></button>
+          <button id="hudSkip" aria-label="Skip">⏭</button>
+          <button id="hudFull" aria-label="Full screen" class="hidden">⛶</button>
+        </div>
+      </div>
+      <div class="hud-qr hidden" id="hudQrBox"><div id="qrMini"></div><div class="code">${S.code}</div><div class="hud-qr-hint">Scan to add songs</div></div>
     </div>
+    <div id="inlineInvite"></div>
     <div class="card" style="margin-top:10px">
       <div id="nowInfo"></div>
       <div class="controls">
@@ -497,6 +590,14 @@ function buildPlayer() {
   $('#startBtn').onclick = startPlayer;
   $('#tapBtn').onclick = () => { $('#tapOverlay').classList.add('hidden'); P.yt?.playVideo(); };
   $('#skipBtn').onclick = () => skip();
+  $('#hudSkip').onclick = () => skip();
+  $('#hudQr').onclick = toggleHudQr;
+  $('#hudQrBox').onclick = toggleHudQr;
+  // Real fullscreen (hides browser bars) where supported, e.g. Android Chrome. iPhones use the CSS version.
+  if (document.fullscreenEnabled) {
+    $('#hudFull').classList.remove('hidden');
+    $('#hudFull').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+  }
   $('#pauseBtn').onclick = () => {
     if (!P.yt || !P.ready) return;
     P.yt.getPlayerState() === YT.PlayerState.PLAYING ? P.yt.pauseVideo() : P.yt.playVideo();
