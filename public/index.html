@@ -415,8 +415,7 @@ function enterRoom() {
   buildAdd();
   setTab('add');
   connect();
-  // Speaker phone: show the invite sheet once, right after the room is made.
-  if (S.role === 'player' && !LS.get('vq:invited:' + S.code)) { LS.set('vq:invited:' + S.code, 1); openInvite(); }
+
 }
 
 function setTab(tab) {
