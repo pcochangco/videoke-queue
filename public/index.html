@@ -307,7 +307,11 @@ async function api(path, body) {
   try { r = await fetch('/api' + path, opt); }
   catch { const e = new Error(navigator.onLine ? 'Connection problem. Try again.' : "You're offline."); e.status = 0; throw e; }
   let j = {}; try { j = await r.json(); } catch {}
-  if (!r.ok) { const e = new Error(j.error || 'Something went wrong.'); e.status = r.status; throw e; }
+  if (!r.ok) {
+    let msg = j.error || 'Something went wrong.';
+    if (j.resetAt) msg = `Daily search limit reached. Search works again at ${new Date(j.resetAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Meanwhile, paste a YouTube link.`;
+    const e = new Error(msg); e.status = r.status; throw e;
+  }
   return j;
 }
 
@@ -624,7 +628,7 @@ const F = { base: '', items: [], next: null, pages: 0, loading: false, observer:
 async function fetchFeed(path, heading) {
   if (S.room && !S.room.searchEnabled) return noSearchMsg();
   const seq = ++feedSeq;
-  Object.assign(F, { base: path, items: [], next: null, pages: 0, loading: true });
+  Object.assign(F, { base: path, items: [], next: null, pages: 0, loading: true, error: null });
   $('#feedHead').textContent = heading;
   $('#results').innerHTML = skeleton();
   try {
@@ -652,7 +656,7 @@ async function loadMore() {
     const start = F.items.length;
     F.items.push(...fresh); F.next = next; F.pages++;
     appendCards(fresh, start);
-  } catch (err) { if (navigator.onLine) toast(err.message); }
+  } catch (err) { F.error = err.message; }
   finally { if (seq === feedSeq) { F.loading = false; updateMore(); } }
 }
 
@@ -660,6 +664,11 @@ function updateMore() {
   const el = $('#feedMore'); if (!el) return;
   F.observer?.disconnect();
   if (F.loading) { el.innerHTML = '<div class="spinner"></div>'; return; }
+  if (F.error) { // no automatic retries: show the reason and a manual button
+    el.innerHTML = `<div style="text-align:center"><div class="small muted" style="margin-bottom:8px">${esc(F.error)}</div><button class="ghost" id="retryMore">Try again</button></div>`;
+    $('#retryMore').onclick = () => { F.error = null; loadMore(); };
+    return;
+  }
   if (!F.next) { el.innerHTML = F.items.length > 8 ? '<div class="small muted">That\'s everything for this search.</div>' : ''; return; }
   if (F.pages >= AUTO_PAGES) {
     el.innerHTML = '<button class="ghost" id="moreBtn2">Load more</button>';

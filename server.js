@@ -121,11 +121,23 @@ const POPULAR_QUERY = {
   SG: 'karaoke hits', IN: 'karaoke songs hindi', US: 'karaoke hits', GB: 'karaoke hits', AU: 'karaoke hits',
 };
 
+// When the daily search allowance runs out, stop calling YouTube until it resets
+// (midnight US Pacific time) instead of hammering it with failing requests.
+let quotaUntil = 0;
+function nextPacificMidnight() {
+  const fmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' });
+  let t = Math.ceil(Date.now() / 3600000) * 3600000; // next whole hour (UTC)
+  for (let i = 0; i < 26; i++, t += 3600000) if (Number(fmt.format(t)) === 0) return t;
+  return Date.now() + 6 * 3600000;
+}
+const quotaError = () => ({ error: 'Daily search limit reached. Paste a YouTube link instead.', quota: true, resetAt: new Date(quotaUntil).toISOString() });
+
 // One cached YouTube search (search.list + videos.list for length/views).
 async function ytSearch(query, region, max, cacheMs, page = '') {
   const key = `${region}|${max}|${page}|${query.toLowerCase()}`;
   const cached = searchCache.get(key);
   if (cached && Date.now() - cached.at < cacheMs) return { results: cached.results, next: cached.next, cached: true };
+  if (Date.now() < quotaUntil) return quotaError();
   const params = new URLSearchParams({
     part: 'snippet', type: 'video', maxResults: String(max), q: query,
     videoEmbeddable: 'true', videoSyndicated: 'true', key: YT_API_KEY,
@@ -137,8 +149,8 @@ async function ytSearch(query, region, max, cacheMs, page = '') {
     const j = await r.json();
     if (!r.ok) {
       console.error('YouTube search error:', r.status, j?.error?.errors?.[0]?.reason, j?.error?.message);
-      const quota = JSON.stringify(j).includes('quota');
-      return { error: quota ? 'Daily search limit reached. Paste a YouTube link instead.' : 'Search failed. Paste a YouTube link instead.' };
+      if (JSON.stringify(j).toLowerCase().includes('quota')) { quotaUntil = nextPacificMidnight(); return quotaError(); }
+      return { error: 'Search failed. Paste a YouTube link instead.' };
     }
     const results = (j.items || []).map((it) => ({
       videoId: it.id.videoId,
