@@ -152,6 +152,12 @@
   .now-song { color: var(--text); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .now-next { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
   .now-next b { color: var(--text); font-weight: 600; }
+  body.player-mode.is-fs { overflow: hidden; }
+  body.player-mode.is-fs .stage:not(.idle) { position: fixed; inset: 0; width: 100vw; height: 100dvh; aspect-ratio: auto; border-radius: 0; z-index: 15; }
+  body.player-mode.is-fs .hud { display: flex; position: absolute; top: 0; left: 0; right: 0; z-index: 3; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 8px 10px 0; pointer-events: none; }
+  body.player-mode.is-fs .hud > * { pointer-events: auto; }
+  body.player-mode.is-fs .hud-qr:not(.hidden) { display: flex; }
+  .next-btn { flex: none; background: var(--accent); color: #fff; padding: 9px 14px; border-radius: 99px; font-size: 14px; white-space: nowrap; }
   .menu-wrap { position: relative; flex: none; }
   .more-btn { background: transparent; font-size: 22px; padding: 4px 12px; line-height: 1; color: var(--text); }
   .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 25; width: 250px; background: var(--panel2); border: 1px solid var(--line);
@@ -858,11 +864,13 @@ function buildPlayer() {
     <div id="inlineInvite"></div>
     <div class="now-row hidden" id="nowRow">
       <div class="now-text" id="nowInfo"></div>
+      <button class="next-btn" id="nextBtn" aria-label="Next song">⏭ Next</button>
       <div class="menu-wrap">
         <button class="more-btn" id="moreBtn" aria-label="Player options">⋯</button>
         <div class="menu hidden" id="moreMenu">
           <button id="pauseBtn">⏸ Pause</button>
           <button id="skipBtn">⏭ Skip to next song</button>
+          <button id="fullBtn">⛶ Full screen</button>
           <div class="menu-label">Speed (tempo)</div>
           <div class="speed-row" id="speedRow"></div>
           <div class="menu-label">Key</div>
@@ -873,17 +881,21 @@ function buildPlayer() {
     </div>`;
   $('#tapBtn').onclick = () => { $('#tapOverlay').classList.add('hidden'); P.yt?.playVideo(); };
   $('#skipBtn').onclick = () => { closeMenu(); skip(); };
+  $('#nextBtn').onclick = () => { skip(); toast(S.room?.queue[0] ? `Next: ${S.room.queue[0].singer} 🎤` : 'Song ended'); };
+  $('#fullBtn').onclick = () => { closeMenu(); goFullscreen(); };
   $('#hudSkip').onclick = () => skip();
   $('#hudQr').onclick = toggleHudQr;
   $('#hudQrBox').onclick = toggleHudQr;
   // Real fullscreen (hides browser bars) where supported, e.g. Android Chrome. iPhones use the CSS version.
   if (document.fullscreenEnabled) {
     $('#hudFull').classList.remove('hidden');
-    $('#hudFull').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+    $('#hudFull').onclick = () => document.fullscreenElement ? exitFullscreen() : goFullscreen();
   }
   $('#pauseBtn').onclick = () => {
     if (!P.yt || !P.ready) return;
-    P.yt.getPlayerState() === YT.PlayerState.PLAYING ? P.yt.pauseVideo() : P.yt.playVideo();
+    const playing = P.yt.getPlayerState() === YT.PlayerState.PLAYING;
+    P.userPaused = playing;
+    playing ? P.yt.pauseVideo() : P.yt.playVideo();
     closeMenu();
   };
   $('#moreBtn').onclick = (e) => { e.stopPropagation(); $('#moreMenu').classList.contains('hidden') ? openMenu() : closeMenu(); };
@@ -907,12 +919,16 @@ function loadYouTubeApi() {
 function createYT() {
   P.yt = new YT.Player('yt', {
     width: '100%', height: '100%',
-    playerVars: { playsinline: 1, rel: 0, modestbranding: 1, autoplay: 1 },
+    playerVars: { playsinline: 1, rel: 0, modestbranding: 1, autoplay: 1, fs: 0 },
     events: {
       onReady: () => { P.ready = true; onPlayerState(); },
       onStateChange: (e) => {
         if (e.data === YT.PlayerState.PLAYING) { clearTimeout(P.stallTimer); $('#tapOverlay').classList.add('hidden'); $('#pauseBtn').textContent = '⏸ Pause'; }
-        if (e.data === YT.PlayerState.PAUSED) $('#pauseBtn').textContent = '▶ Play';
+        if (e.data === YT.PlayerState.PAUSED) {
+          $('#pauseBtn').textContent = '▶ Play';
+          if (!P.userPaused && Date.now() - P.layoutChangedAt < 1500) setTimeout(() => P.yt.playVideo(), 300);
+        }
+        if (e.data === YT.PlayerState.PLAYING) P.userPaused = false;
         if (e.data === YT.PlayerState.ENDED) goNext();
       },
       onError: (e) => {
@@ -955,6 +971,31 @@ function onPlayerState() {
     }
   }, 3000);
 }
+
+// ---------- full screen ----------
+async function goFullscreen() {
+  if (document.fullscreenEnabled) {
+    try {
+      await document.documentElement.requestFullscreen();
+      await screen.orientation?.lock?.('landscape').catch(() => {});
+      return;
+    } catch {}
+  }
+  toast('Turn your phone sideways for full screen 📱↔️', 3500); // iPhone: no fullscreen API for pages
+}
+function exitFullscreen() {
+  try { screen.orientation?.unlock?.(); } catch {}
+  document.exitFullscreen?.().catch(() => {});
+}
+// Leaving fullscreen or rotating back can pause the video on some phones. If a pause
+// lands right after one of those (and not from our own Pause button), resume.
+P.layoutChangedAt = 0;
+['fullscreenchange', 'webkitfullscreenchange', 'resize', 'orientationchange'].forEach((ev) =>
+  window.addEventListener(ev, () => { P.layoutChangedAt = Date.now(); }));
+document.addEventListener('fullscreenchange', () => {
+  document.body.classList.toggle('is-fs', !!document.fullscreenElement);
+  if (!document.fullscreenElement) { try { screen.orientation?.unlock?.(); } catch {} }
+});
 
 // ---------- ⋯ menu: pause / skip / speed / key ----------
 function openMenu() {

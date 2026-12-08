@@ -10,7 +10,7 @@ No more passing the phone around. The phone connected to the Bluetooth speaker p
 
 Features:
 - **Speaker phone opens straight to search.** The first song starts by itself; the video area appears once something plays
-- **⋯ menu** on the now-singing row: pause, skip, speed (tempo) 0.5×–1.5×, and "find lower/higher key version" (browsers can't pitch-shift YouTube audio, so this searches for key-shifted uploads)
+- **⏭ Next** button on the now-singing row for long endings. **⋯ menu**: pause, skip, ⛶ full screen, speed (tempo) 0.5×–1.5×, and "find lower/higher key version" (browsers can't pitch-shift YouTube audio, so this searches for key-shifted uploads)
 - **Tap a queued song on the speaker phone to play it now.** Songs ahead of it are removed (asks first)
 - **Ready-made song list:** the Add tab opens with popular karaoke for the guest's country (guessed from time zone and language, no location prompt) and YouTube-style category chips. Lists are cached on the server for 12–24h, so they use very little search quota
 - **Invite from any phone:** the pink 📲 Invite button (top of every screen) opens a big QR code, the room code, and Share/Copy link. Guests can invite more friends too, so the speaker phone doesn't have to
