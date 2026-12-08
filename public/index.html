@@ -134,7 +134,11 @@
   .c-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .c-title { font-size: 18px; font-weight: 700; margin-top: 12px; line-height: 1.3; }
   .c-meta { font-size: 13px; color: var(--muted); margin-top: 4px; }
-  .c-singer { margin-top: 14px; }
+  .singer-pill { margin-top: 12px; background: var(--panel2); border-radius: 99px; padding: 8px 14px; font-weight: 500; font-size: 15px; }
+  .singer-pill b { color: var(--accent2); }
+  .singer-pill .caret { color: var(--muted); font-size: 12px; margin-left: 2px; }
+  .chip-new { background: transparent; border: 1px dashed var(--line); color: var(--muted); }
+  .chip-input { width: 120px; padding: 6px 12px; border-radius: 99px; font-size: 14px; }
   .c-for { margin-top: 12px; font-size: 15px; }
   .c-for b { color: var(--accent2); }
   @media (min-width: 900px) { .sheet-wrap { align-items: center; } .sheet { border-radius: 22px; max-width: 460px; } .grab { display: none; } }
@@ -380,7 +384,6 @@ function render() {
   }
   renderTop(); renderQueue();
   const ft = $('#fairToggle'); if (ft) ft.checked = !!r.fairTurns;
-  if (S.role === 'player') renderChips();
   if (S.role === 'player') onPlayerState();
   const tabBtn = app.querySelector('.tabs [data-tab="queue"]');
   if (tabBtn) tabBtn.textContent = `Queue${r.queue.length ? ` (${r.queue.length})` : ''}`;
@@ -458,13 +461,7 @@ function renderQueue() {
 
 // ================= add a song =================
 function buildAdd() {
-  const picker = S.role === 'player' ? `
-    <div class="card" style="padding:12px">
-      <div class="small muted" style="margin-bottom:6px">Who's singing?</div>
-      <input id="singerName" placeholder="Singer's name" maxlength="24" autocomplete="off" value="${esc(LS.get('vq:name') || '')}">
-      <div class="chips" id="singerChips"></div>
-    </div>` : '';
-  $('#pane-add').innerHTML = picker + `
+  $('#pane-add').innerHTML = `
     <form class="row" id="searchForm">
       <input id="q" placeholder="Song title or YouTube link" autocomplete="off" enterkeyhint="search">
       <button class="primary" id="goBtn">Search</button>
@@ -502,8 +499,7 @@ function buildAdd() {
 }
 
 async function addSong(song) {
-  const singerName = S.role === 'player' ? (song.singerName || $('#singerName')?.value.trim() || '') : '';
-  if (S.role === 'player' && !singerName) { toast("Type who's singing first."); $('#singerName')?.focus(); return; }
+  const singerName = S.role === 'player' ? (song.singerName || currentSinger()) : '';
   try {
     const { position } = await api(`/rooms/${S.code}/add`, { ...auth(), singerName: singerName || undefined, videoId: song.videoId, url: song.url, title: song.title, channel: song.channel });
     const who = singerName && singerName.toLowerCase() !== (LS.get('vq:name') || '').toLowerCase() ? singerName : null;
@@ -523,9 +519,8 @@ function confirmAdd(song, onAdded) {
   const vid = song.videoId || idFromUrl(song.url);
   if (!vid) return toast("That doesn't look like a YouTube link.");
   const isHost = S.role === 'player';
-  const singer = song.singerName || (isHost ? ($('#singerName')?.value.trim() || '') : (LS.get('vq:name') || ''));
+  let singer = song.singerName || currentSinger();
   const meta = [song.channel ? esc(song.channel) : '', song.duration || '', song.views != null ? fmtViews(song.views) : ''].filter(Boolean).join(' · ');
-  const pos = !S.room?.fairTurns ? S.room.queue.length + (S.room.current ? 1 : 0) : null;
   const wrap = document.createElement('div');
   wrap.id = 'confirmSheet'; wrap.className = 'sheet-wrap';
   wrap.innerHTML = `
@@ -535,13 +530,8 @@ function confirmAdd(song, onAdded) {
       <div class="c-title">${esc(song.title || 'YouTube video')}</div>
       ${meta ? `<div class="c-meta">${meta}</div>` : ''}
       ${isHost ? `
-        <div class="c-singer">
-          <div class="small muted" style="margin-bottom:6px">Who's singing?</div>
-          <input id="cSinger" placeholder="Singer's name" maxlength="24" value="${esc(singer)}" autocomplete="off">
-          <div class="chips" id="cChips"></div>
-        </div>`
-      : `<div class="c-for">Singing: <b>${esc(singer)}</b></div>`}
-      ${pos != null ? `<div class="small muted" style="margin-top:8px">${pos === 0 ? 'Up first' : `Will be about #${pos + 1}`}</div>` : ''}
+        <button type="button" class="singer-pill" id="cPill">🎤 <b id="cWho">${esc(singer)}</b> <span class="caret">▾</span></button>
+        <div class="chips hidden" id="cChips"></div>` : ''}
       <div class="row" style="margin-top:14px">
         <button class="ghost big" id="cCancel" style="flex:1">Cancel</button>
         <button class="primary big" id="cAdd" style="flex:1.6">＋ Add to queue</button>
@@ -550,20 +540,29 @@ function confirmAdd(song, onAdded) {
   document.body.appendChild(wrap);
   requestAnimationFrame(() => wrap.classList.add('open'));
   if (isHost) {
+    const setWho = (n) => { singer = n; $('#cWho').textContent = n; };
     const drawChips = () => {
-      const cur = $('#cSinger').value.trim().toLowerCase();
-      const names = [...new Set(S.room.singers.map((x) => x.name))];
-      $('#cChips').innerHTML = names.map((n) => `<button type="button" class="chip ${n.toLowerCase() === cur ? 'on' : ''}" data-name="${esc(n)}">${esc(n)}</button>`).join('');
-      $('#cChips').querySelectorAll('.chip').forEach((b) => (b.onclick = () => { $('#cSinger').value = b.dataset.name; drawChips(); }));
+      const names = [...new Set([...S.room.singers.map((x) => x.name), singer])];
+      $('#cChips').innerHTML = names.map((n) => `<button type="button" class="chip ${n.toLowerCase() === singer.toLowerCase() ? 'on' : ''}" data-name="${esc(n)}">${esc(n)}</button>`).join('')
+        + `<button type="button" class="chip chip-new" id="cNew">＋ New</button>`;
+      $('#cChips').querySelectorAll('.chip[data-name]').forEach((b) => (b.onclick = () => { setWho(b.dataset.name); $('#cChips').classList.add('hidden'); }));
+      $('#cNew').onclick = () => {
+        $('#cNew').outerHTML = `<input id="cNewName" class="chip-input" placeholder="Name" maxlength="24" autocomplete="off" enterkeyhint="done">`;
+        const inp = $('#cNewName'); inp.focus();
+        const done = () => { const n = inp.value.trim(); if (n) setWho(n); drawChips(); $('#cChips').classList.add('hidden'); };
+        inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); done(); } };
+        inp.onblur = () => { if (inp.value.trim()) done(); };
+      };
     };
-    $('#cSinger').oninput = drawChips; drawChips();
+    $('#cPill').onclick = () => { drawChips(); $('#cChips').classList.toggle('hidden'); };
   }
   $('#cCancel').onclick = closeConfirm;
   wrap.onclick = (e) => { if (e.target === wrap) closeConfirm(); };
   $('#cAdd').onclick = async (e) => {
-    const name = isHost ? $('#cSinger').value.trim() : '';
-    if (isHost && !name) { toast("Type who's singing first."); $('#cSinger').focus(); return; }
-    if (isHost && $('#singerName')) { $('#singerName').value = name; renderChips(); }
+    const pending = $('#cNewName')?.value.trim();
+    if (pending) singer = pending;
+    const name = isHost ? singer : '';
+    if (isHost) S.lastSinger = name;
     e.currentTarget.disabled = true; e.currentTarget.textContent = 'Adding…';
     const ok = await addSong({ ...song, singerName: name || undefined });
     if (ok) { closeConfirm(); onAdded?.(); }
@@ -573,15 +572,8 @@ function confirmAdd(song, onAdded) {
 function closeConfirm() { $('#confirmSheet')?.remove(); }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeConfirm(); });
 
-// Quick-pick chips of everyone in the room (speaker phone only)
-function renderChips() {
-  const el = $('#singerChips'); if (!el || !S.room) return;
-  const cur = ($('#singerName')?.value || '').trim().toLowerCase();
-  const names = [...new Set(S.room.singers.map((s) => s.name))];
-  el.innerHTML = names.map((n) => `<button type="button" class="chip ${n.toLowerCase() === cur ? 'on' : ''}" data-name="${esc(n)}">${esc(n)}</button>`).join('');
-  el.querySelectorAll('.chip').forEach((b) => (b.onclick = () => { $('#singerName').value = b.dataset.name; renderChips(); }));
-  $('#singerName').oninput = renderChips;
-}
+// Who the speaker phone is adding songs for: last picked, else the host's own name.
+function currentSinger() { return S.lastSinger || LS.get('vq:name') || 'Me'; }
 
 // ================= invite (player only) =================
 function buildSettings() {
