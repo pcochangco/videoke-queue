@@ -105,6 +105,24 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   st = (await call(R)).json;
   assert(!st.queue.some((q) => q.id === jun2)); ok('remove own song');
 
+  // One-phone groups: the speaker phone adds songs for people by name
+  const forLiza = await call(R + '/add', { hostToken: room.hostToken, ...host, singerName: 'Liza', videoId: 'fffffffffff', title: 'Liza 1' });
+  assert.strictEqual(forLiza.status, 200);
+  await call(R + '/add', { hostToken: room.hostToken, ...host, singerName: 'liza', videoId: 'ggggggggggg', title: 'Liza 2' });
+  st = (await call(R)).json;
+  const lizas = st.queue.filter((q) => q.title.startsWith('Liza'));
+  assert.strictEqual(lizas.length, 2);
+  assert.strictEqual(lizas[0].singerId, lizas[1].singerId);
+  assert.strictEqual(lizas[0].singer, 'Liza'); ok('speaker phone adds songs by name (same name = same singer)');
+  assert.strictEqual((await call(R + '/add', { hostToken: room.hostToken, singerName: 'Ana', videoId: 'hhhhhhhhhhh', title: 'For Ana' })).status, 200);
+  st = (await call(R)).json;
+  assert.strictEqual(st.queue.find((q) => q.title === 'For Ana').singerId, ana.singerId); ok('name matches a joined guest');
+  const lizaId = lizas[0].singerId;
+  assert.strictEqual((await call(R + '/remove', { singerId: lizaId, singerToken: null, itemId: lizas[0].id })).status, 403); ok('phoneless singer cannot be impersonated');
+  assert.strictEqual((await call(R + '/add', { ...ana, singerName: 'Liza', videoId: 'iiiiiiiiiii', title: 'x' })).json.position !== undefined, true);
+  st = (await call(R)).json;
+  assert.strictEqual(st.queue.find((q) => q.title === 'x').singerId, ana.singerId); ok('guests cannot add for others');
+
   await wait(100);
   assert(guestStream.events.length >= 8, 'live updates received'); ok(`live updates pushed (${guestStream.events.length})`);
 

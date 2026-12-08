@@ -152,7 +152,7 @@ function advance(room) {
 function auth(room, body) {
   const isHost = body.hostToken && body.hostToken === room.hostToken;
   const singer = room.singers.get(body.singerId);
-  const isSinger = singer && singer.token === body.singerToken;
+  const isSinger = !!(singer && singer.token && singer.token === body.singerToken);
   return { isHost, isSinger, singer: isSinger ? singer : null };
 }
 
@@ -235,6 +235,7 @@ async function api(req, res, url) {
 
   const body = await readJson(req);
   const { isHost, isSinger, singer } = auth(room, body);
+  const authSinger = singer;
 
   if (action === 'join') {
     const name = String(body.name || '').trim().slice(0, 24);
@@ -248,7 +249,17 @@ async function api(req, res, url) {
   }
 
   if (action === 'add') {
-    if (!isSinger) return send(res, 401, { error: 'Join the room first.' });
+    // The speaker phone can add songs for anyone by name (one-phone groups).
+    const forName = isHost ? String(body.singerName || '').trim().slice(0, 24) : '';
+    let singer = authSinger;
+    if (forName) {
+      singer = [...room.singers.values()].find((s) => s.name.toLowerCase() === forName.toLowerCase());
+      if (!singer) {
+        singer = { id: id(6), token: null, name: forName }; // no phone of their own
+        room.singers.set(singer.id, singer);
+      }
+    }
+    if (!singer) return send(res, 401, { error: 'Join the room first.' });
     const videoId = parseVideoId(body.videoId || body.url);
     if (!videoId) return send(res, 400, { error: "That doesn't look like a YouTube link." });
     const mine = room.queue.filter((q) => q.singerId === singer.id).length;

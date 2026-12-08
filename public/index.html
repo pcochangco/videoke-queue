@@ -88,6 +88,10 @@
   .toast.show { opacity: 1; }
   .banner { background: rgba(255,61,139,.12); border: 1px solid rgba(255,61,139,.35); color: #ffc2da; padding: 10px 12px; border-radius: 12px; font-size: 14px; margin: 10px 0; }
   .hidden { display: none !important; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chips:empty { display: none; }
+  .chip { padding: 6px 12px; font-size: 14px; border-radius: 99px; background: var(--panel2); font-weight: 500; }
+  .chip.on { background: var(--accent); color: #fff; }
   .switch-row { display: flex; gap: 14px; align-items: center; justify-content: space-between; cursor: pointer; }
   .switch { appearance: none; -webkit-appearance: none; width: 52px; height: 30px; flex: none; padding: 0; border: 0;
     border-radius: 99px; background: var(--line); position: relative; transition: background .2s; cursor: pointer; }
@@ -264,6 +268,7 @@ function render() {
   }
   renderTop(); renderQueue();
   const ft = $('#fairToggle'); if (ft) ft.checked = !!r.fairTurns;
+  if (S.role === 'player') renderChips();
   if (S.role === 'player') onPlayerState();
   const tabBtn = app.querySelector('.tabs [data-tab="queue"]');
   if (tabBtn) tabBtn.textContent = `Queue${r.queue.length ? ` (${r.queue.length})` : ''}`;
@@ -325,7 +330,7 @@ function renderQueue() {
   if (r.history.length) {
     el.innerHTML += `<h2>Already sung</h2><ul class="list">${r.history.slice(0, 8).map((h) =>
       `<li class="item" style="opacity:.6"><img src="${thumb(h.videoId)}" alt="" loading="lazy"><div class="meta"><div class="s">${esc(h.singer)}</div><div class="t">${esc(h.title)}</div></div>
-       <div class="acts"><button class="icon ghost" data-again="${h.videoId}" data-title="${esc(h.title)}" title="Sing this again">＋</button></div></li>`).join('')}</ul>`;
+       <div class="acts"><button class="icon ghost" data-again="${h.videoId}" data-title="${esc(h.title)}" data-singer="${esc(h.singer)}" title="Sing this again">＋</button></div></li>`).join('')}</ul>`;
   }
   el.querySelectorAll('[data-remove]').forEach((b) => (b.onclick = async () => {
     try { await api(`/rooms/${S.code}/remove`, { ...auth(), itemId: b.dataset.remove }); } catch (err) { toast(err.message); }
@@ -333,12 +338,18 @@ function renderQueue() {
   el.querySelectorAll('[data-reserve]').forEach((b) => (b.onclick = async () => {
     try { await api(`/rooms/${S.code}/reserve`, { ...auth(), itemId: b.dataset.reserve }); } catch (err) { toast(err.message); }
   }));
-  el.querySelectorAll('[data-again]').forEach((b) => (b.onclick = () => addSong({ videoId: b.dataset.again, title: b.dataset.title })));
+  el.querySelectorAll('[data-again]').forEach((b) => (b.onclick = () => addSong({ videoId: b.dataset.again, title: b.dataset.title, singerName: b.dataset.singer })));
 }
 
 // ================= add a song =================
 function buildAdd() {
-  $('#pane-add').innerHTML = `
+  const picker = S.role === 'player' ? `
+    <div class="card" style="padding:12px">
+      <div class="small muted" style="margin-bottom:6px">Who's singing?</div>
+      <input id="singerName" placeholder="Singer's name" maxlength="24" autocomplete="off" value="${esc(LS.get('vq:name') || '')}">
+      <div class="chips" id="singerChips"></div>
+    </div>` : '';
+  $('#pane-add').innerHTML = picker + `
     <form class="row" id="searchForm">
       <input id="q" placeholder="Song title or YouTube link" autocomplete="off" enterkeyhint="search">
       <button class="primary" id="goBtn">Search</button>
@@ -363,10 +374,24 @@ function buildAdd() {
 }
 
 async function addSong(song) {
+  const singerName = S.role === 'player' ? (song.singerName || $('#singerName')?.value.trim() || '') : '';
+  if (S.role === 'player' && !singerName) { toast("Type who's singing first."); $('#singerName')?.focus(); return; }
   try {
-    const { position } = await api(`/rooms/${S.code}/add`, { ...auth(), videoId: song.videoId, url: song.url, title: song.title, channel: song.channel });
-    toast(position === 1 && !S.room?.current ? 'Added! You\'re up first 🎤' : `Added! You're #${position} in line`);
+    const { position } = await api(`/rooms/${S.code}/add`, { ...auth(), singerName: singerName || undefined, videoId: song.videoId, url: song.url, title: song.title, channel: song.channel });
+    const who = singerName && singerName.toLowerCase() !== (LS.get('vq:name') || '').toLowerCase() ? singerName : null;
+    const first = position === 1 && !S.room?.current;
+    toast(who ? `Added for ${who}! #${position} in line` : first ? 'Added! You\'re up first 🎤' : `Added! You're #${position} in line`);
   } catch (err) { toast(err.message, 3500); }
+}
+
+// Quick-pick chips of everyone in the room (speaker phone only)
+function renderChips() {
+  const el = $('#singerChips'); if (!el || !S.room) return;
+  const cur = ($('#singerName')?.value || '').trim().toLowerCase();
+  const names = [...new Set(S.room.singers.map((s) => s.name))];
+  el.innerHTML = names.map((n) => `<button type="button" class="chip ${n.toLowerCase() === cur ? 'on' : ''}" data-name="${esc(n)}">${esc(n)}</button>`).join('');
+  el.querySelectorAll('.chip').forEach((b) => (b.onclick = () => { $('#singerName').value = b.dataset.name; renderChips(); }));
+  $('#singerName').oninput = renderChips;
 }
 
 // ================= invite (player only) =================

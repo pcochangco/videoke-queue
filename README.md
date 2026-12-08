@@ -9,6 +9,7 @@ No more passing the phone around. The phone connected to the Bluetooth speaker p
 3. Tap **Start** on the speaker phone. Songs play back-to-back automatically.
 
 Features:
+- **One-phone groups:** the speaker phone can add songs too. Pick "Who's singing?" (tap a name or type a new one) before adding
 - Songs play in the order they were added. You can turn on **Fair turns** from the speaker phone (Invite ⚙︎ tab) so everyone sings once before anyone sings twice
 - Up to 3 songs in line per person (change this with `MAX_PER_SINGER`)
 - The singer can skip their own song. The host can skip, remove, or ⭐ move a song to the front
