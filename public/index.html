@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0b1a">
+<title>Videoke Queue</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎤</text></svg>">
+<style>
+  :root {
+    --bg: #0d0b1a; --panel: #18142e; --panel2: #221c40; --line: #2f2858;
+    --text: #f3f0ff; --muted: #a49cc9; --accent: #ff3d8b; --accent2: #ffd23f; --ok: #3ee6a0;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); min-height: 100dvh; }
+  main { max-width: 640px; margin: 0 auto; padding: 12px 14px 90px; }
+  h1 { font-size: 28px; margin: 28px 0 6px; letter-spacing: -0.5px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--muted); margin: 22px 0 8px; font-weight: 600; }
+  p { margin: 6px 0; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  button, .btn { font: inherit; border: 0; border-radius: 12px; padding: 12px 16px; cursor: pointer;
+    background: var(--panel2); color: var(--text); font-weight: 600; }
+  button:active { transform: scale(0.97); }
+  button:disabled { opacity: 0.5; }
+  .primary { background: var(--accent); color: #fff; }
+  .big { width: 100%; padding: 16px; font-size: 18px; }
+  .ghost { background: transparent; border: 1px solid var(--line); }
+  .icon { padding: 8px 12px; font-size: 14px; }
+  input { font: inherit; width: 100%; padding: 13px 14px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--text); outline: none; }
+  input:focus { border-color: var(--accent); }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > input { flex: 1; }
+  .card { background: var(--panel); border-radius: var(--radius); padding: 14px; margin: 10px 0; }
+  .logo { font-size: 54px; margin-top: 30px; }
+  .code { font-family: ui-monospace, Menlo, monospace; letter-spacing: 4px; font-weight: 800; color: var(--accent2); }
+  .topbar { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; }
+  .topbar .code { font-size: 20px; }
+  .pill { font-size: 12px; padding: 3px 9px; border-radius: 99px; background: var(--panel2); color: var(--muted); }
+  .pill.on { background: rgba(62,230,160,.15); color: var(--ok); }
+
+  /* player */
+  .stage { position: relative; width: 100%; aspect-ratio: 16/9; background: #000; border-radius: var(--radius); overflow: hidden; }
+  .stage iframe, #yt { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 30%, #2a1f55, #0d0b1a); text-align: center; padding: 16px; z-index: 2; }
+  .overlay .title { font-size: 20px; font-weight: 700; margin: 6px 0 14px; }
+  .now { display: flex; align-items: center; gap: 12px; }
+  .now .who { font-size: 22px; font-weight: 800; color: var(--accent2); }
+  .now .song { color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .controls { display: flex; gap: 8px; margin-top: 10px; }
+  .controls button { flex: 1; }
+
+  /* queue */
+  .list { list-style: none; margin: 0; padding: 0; }
+  .item { display: flex; gap: 10px; align-items: center; padding: 10px; border-radius: 12px; background: var(--panel); margin-bottom: 6px; }
+  .item.mine { outline: 1px solid var(--accent); }
+  .item .num { width: 26px; text-align: center; font-weight: 800; color: var(--muted); flex: none; }
+  .item img { width: 64px; height: 36px; object-fit: cover; border-radius: 6px; flex: none; background: #000; }
+  .item .meta { flex: 1; min-width: 0; }
+  .item .t { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .s { font-size: 13px; color: var(--accent2); font-weight: 600; }
+  .item .acts { display: flex; gap: 4px; flex: none; }
+  .empty { text-align: center; color: var(--muted); padding: 22px 10px; }
+
+  .tabs { display: flex; gap: 6px; background: var(--panel); padding: 4px; border-radius: 12px; margin: 16px 0 10px; }
+  .tabs button { flex: 1; background: transparent; padding: 10px; color: var(--muted); }
+  .tabs button.active { background: var(--panel2); color: var(--text); }
+
+  .result { display: flex; gap: 10px; align-items: center; padding: 8px; border-radius: 12px; cursor: pointer; }
+  .result:active { background: var(--panel2); }
+  .result img { width: 96px; height: 54px; object-fit: cover; border-radius: 8px; flex: none; background: #000; }
+  .result .t { font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .result .c { font-size: 12px; color: var(--muted); }
+
+  .invite { display: flex; gap: 14px; align-items: center; }
+  #qr { background: #fff; padding: 8px; border-radius: 10px; flex: none; line-height: 0; }
+  #qr img, #qr canvas { width: 120px !important; height: 120px !important; }
+  .invite .code { font-size: 34px; }
+
+  .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    background: #fff; color: #111; padding: 12px 18px; border-radius: 12px; font-weight: 600; font-size: 15px;
+    max-width: 92vw; box-shadow: 0 8px 30px rgba(0,0,0,.4); z-index: 10; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  .banner { background: rgba(255,61,139,.12); border: 1px solid rgba(255,61,139,.35); color: #ffc2da; padding: 10px 12px; border-radius: 12px; font-size: 14px; margin: 10px 0; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<div id="toast" class="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+// ================= state & helpers =================
+const $ = (s, el = document) => el.querySelector(s);
+const app = $('#app');
+const LS = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  del(k) { try { localStorage.removeItem(k); } catch {} },
+};
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const thumb = (v) => `https://i.ytimg.com/vi/${v}/mqdefault.jpg`;
+
+let toastTimer;
+function toast(msg, ms = 2600) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  const r = await fetch('/api' + path, opt);
+  let j = {}; try { j = await r.json(); } catch {}
+  if (!r.ok) throw new Error(j.error || 'Something went wrong.');
+  return j;
+}
+
+const S = {
+  code: null, role: null,         // 'player' | 'guest'
+  hostToken: null, me: null,      // me = {singerId, singerToken}
+  room: null, tab: 'queue', es: null,
+};
+const auth = () => ({ hostToken: S.hostToken || undefined, ...(S.me || {}) });
+const roomUrl = () => `${location.origin}/r/${S.code}`;
+
+// ================= routing =================
+function route() {
+  const m = location.pathname.match(/^\/r\/([A-Za-z0-9]{4})/);
+  if (!m) return renderHome();
+  S.code = m[1].toUpperCase();
+  S.hostToken = LS.get('vq:host:' + S.code);
+  S.me = LS.get('vq:singer:' + S.code);
+  S.role = S.hostToken ? 'player' : 'guest';
+  if (!S.me) return renderJoin();
+  enterRoom();
+}
+
+// ================= home =================
+async function renderHome() {
+  const last = LS.get('vq:lastHostRoom');
+  app.innerHTML = `
+    <div class="logo">🎤</div>
+    <h1>Videoke Queue</h1>
+    <p class="muted">No more passing the phone around. The phone connected to the speaker plays the songs. Everyone adds songs from their own phone.</p>
+    <div id="resume"></div>
+    <h2>This phone is connected to the speaker</h2>
+    <button class="primary big" id="create">Start a room</button>
+    <h2>Join a friend's room</h2>
+    <form class="row" id="joinForm">
+      <input id="joinCode" placeholder="Room code" maxlength="4" autocapitalize="characters" autocomplete="off" style="text-transform:uppercase;letter-spacing:3px">
+      <button class="ghost">Join</button>
+    </form>`;
+  $('#create').onclick = async (e) => {
+    e.target.disabled = true;
+    try {
+      const { code, hostToken } = await api('/rooms', {});
+      LS.set('vq:host:' + code, hostToken); LS.set('vq:lastHostRoom', code);
+      history.pushState({}, '', '/r/' + code); route();
+    } catch (err) { toast(err.message); e.target.disabled = false; }
+  };
+  $('#joinForm').onsubmit = (e) => {
+    e.preventDefault();
+    const c = $('#joinCode').value.trim().toUpperCase();
+    if (c.length !== 4) return toast('Room codes have 4 characters.');
+    history.pushState({}, '', '/r/' + c); route();
+  };
+  if (last && LS.get('vq:host:' + last)) {
+    try {
+      await api('/rooms/' + last);
+      $('#resume').innerHTML = `<div class="card row" style="justify-content:space-between"><span>Your room <b class="code">${last}</b> is still open</span><button class="primary icon" id="res">Resume</button></div>`;
+      $('#res').onclick = () => { history.pushState({}, '', '/r/' + last); route(); };
+    } catch { LS.del('vq:lastHostRoom'); }
+  }
+}
+
+// ================= join (enter name) =================
+async function renderJoin() {
+  try { await api('/rooms/' + S.code); }
+  catch (err) {
+    app.innerHTML = `<div class="logo">😕</div><h1>Room not found</h1><p class="muted">${esc(err.message)}</p><p><a class="btn" href="/">Go home</a></p>`;
+    return;
+  }
+  app.innerHTML = `
+    <div class="logo">🎤</div>
+    <h1>${S.role === 'player' ? 'Your name' : 'Join room <span class="code">' + S.code + '</span>'}</h1>
+    <p class="muted">${S.role === 'player' ? 'So your songs show your name in the queue.' : 'Your name shows up when it\'s your turn to sing.'}</p>
+    <form id="nameForm">
+      <input id="name" placeholder="Your name" maxlength="24" value="${esc(LS.get('vq:name') || '')}" autocomplete="nickname">
+      <button class="primary big" style="margin-top:10px">Let's sing</button>
+    </form>`;
+  $('#name').focus();
+  $('#nameForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const name = $('#name').value.trim();
+    if (!name) return toast('Enter your name.');
+    try {
+      const me = await api(`/rooms/${S.code}/join`, { name, ...auth() });
+      S.me = me; LS.set('vq:singer:' + S.code, me); LS.set('vq:name', name);
+      enterRoom();
+    } catch (err) { toast(err.message); }
+  };
+}
+
+// ================= room shell =================
+function enterRoom() {
+  app.innerHTML = `
+    <div class="topbar">
+      <a href="/" class="muted small" style="text-decoration:none">🎤 Videoke Queue</a>
+      <span>Room <span class="code">${S.code}</span></span>
+    </div>
+    <div id="top"></div>
+    <div class="tabs">
+      <button data-tab="queue">Queue</button>
+      <button data-tab="add">Add a song</button>
+      ${S.role === 'player' ? '<button data-tab="invite">Invite</button>' : ''}
+    </div>
+    <section id="pane-queue"></section>
+    <section id="pane-add"></section>
+    <section id="pane-invite"></section>`;
+  app.querySelectorAll('.tabs button').forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
+  if (S.role === 'player') { buildPlayer(); buildInvite(); }
+  buildAdd();
+  setTab(S.role === 'player' ? 'invite' : 'add');
+  connect();
+}
+
+function setTab(tab) {
+  S.tab = tab;
+  app.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  ['queue', 'add', 'invite'].forEach((t) => $('#pane-' + t)?.classList.toggle('hidden', t !== tab));
+  if (tab === 'add') setTimeout(() => $('#q')?.focus({ preventScroll: true }), 50);
+}
+
+function connect() {
+  if (S.es) S.es.close();
+  const qs = S.hostToken ? '?hostToken=' + encodeURIComponent(S.hostToken) : '';
+  S.es = new EventSource(`/api/rooms/${S.code}/events${qs}`);
+  S.es.onmessage = (e) => { S.room = JSON.parse(e.data); render(); };
+  S.es.onerror = async () => {
+    // Room gone (e.g. server restarted)? EventSource retries on its own otherwise.
+    try { await api('/rooms/' + S.code); }
+    catch { S.es.close(); LS.del('vq:host:' + S.code); LS.del('vq:singer:' + S.code); toast('This room has ended.'); setTimeout(() => (location.href = '/'), 1500); }
+  };
+}
+
+function render() {
+  const r = S.room; if (!r) return;
+  // If my singer identity was lost (server restart), re-join.
+  if (S.me && !r.singers.some((s) => s.id === S.me.singerId)) {
+    LS.del('vq:singer:' + S.code); S.me = null; return renderJoin();
+  }
+  renderTop(); renderQueue();
+  if (S.role === 'player') onPlayerState();
+  const tabBtn = app.querySelector('.tabs [data-tab="queue"]');
+  if (tabBtn) tabBtn.textContent = `Queue${r.queue.length ? ` (${r.queue.length})` : ''}`;
+}
+
+// ================= now singing / top area =================
+function renderTop() {
+  const r = S.room, cur = r.current;
+  if (S.role === 'player') {
+    const el = $('#nowInfo'); if (!el) return;
+    el.innerHTML = cur
+      ? `<div class="now"><div style="min-width:0"><div class="small muted">Now singing</div><div class="who">${esc(cur.singer)}</div><div class="song">${esc(cur.title)}</div></div></div>`
+      : `<div class="muted">${r.queue.length ? 'Ready to start.' : 'Queue is empty. Add a song or invite friends.'}</div>`;
+    const next = r.queue[0];
+    $('#nextInfo').innerHTML = next ? `Up next: <b style="color:var(--text)">${esc(next.singer)}</b> · ${esc(next.title)}` : '';
+    return;
+  }
+  const mine = cur && S.me && cur.singerId === S.me.singerId;
+  const myNext = r.queue.findIndex((q) => q.singerId === S.me?.singerId);
+  $('#top').innerHTML = `
+    ${!r.playerOnline ? '<div class="banner">The speaker phone is offline. Songs will play when it\'s back.</div>' : ''}
+    <div class="card">
+      ${cur ? `
+        <div class="now"><img src="${thumb(cur.videoId)}" style="width:96px;height:54px;border-radius:8px;object-fit:cover" alt="">
+          <div style="min-width:0"><div class="small muted">Now singing</div><div class="who">${mine ? 'You! 🎤' : esc(cur.singer)}</div><div class="song">${esc(cur.title)}</div></div></div>
+        ${mine ? '<button class="ghost big" id="skipMine" style="margin-top:10px">Skip my song</button>' : ''}`
+      : '<div class="muted">Nothing playing yet.</div>'}
+    </div>
+    ${myNext >= 0 ? `<p class="small" style="text-align:center">Your next song is <b>#${myNext + 1}</b> in line${myNext === 0 ? ' — get ready! 🔥' : ''}</p>` : ''}`;
+  const sk = $('#skipMine');
+  if (sk) sk.onclick = () => skip();
+}
+
+async function skip() {
+  try { await api(`/rooms/${S.code}/next`, { ...auth(), fromItemId: S.room.current?.id || null }); }
+  catch (err) { toast(err.message); }
+}
+
+// ================= queue =================
+function renderQueue() {
+  const r = S.room, el = $('#pane-queue');
+  const isHost = S.role === 'player';
+  if (!r.queue.length) {
+    el.innerHTML = `<div class="empty">No songs in line.<br><button class="primary" style="margin-top:12px" onclick="setTab('add')">Add a song</button></div>`;
+  } else {
+    el.innerHTML = `<ul class="list">${r.queue.map((q, i) => {
+      const mine = q.singerId === S.me?.singerId;
+      return `<li class="item ${mine ? 'mine' : ''}">
+        <div class="num">${q.reserved ? '⭐' : i + 1}</div>
+        <img src="${thumb(q.videoId)}" alt="" loading="lazy">
+        <div class="meta"><div class="s">${esc(q.singer)}${mine ? ' (you)' : ''}</div><div class="t">${esc(q.title)}</div></div>
+        <div class="acts">
+          ${isHost ? `<button class="icon ghost" data-reserve="${q.id}" title="Move to front">${q.reserved ? '↩︎' : '⭐'}</button>` : ''}
+          ${isHost || mine ? `<button class="icon ghost" data-remove="${q.id}" title="Remove">✕</button>` : ''}
+        </div></li>`;
+    }).join('')}</ul>
+    <p class="small muted" style="text-align:center">Turns rotate fairly: everyone gets one song before anyone gets a second.</p>`;
+  }
+  if (r.history.length) {
+    el.innerHTML += `<h2>Already sung</h2><ul class="list">${r.history.slice(0, 8).map((h) =>
+      `<li class="item" style="opacity:.6"><img src="${thumb(h.videoId)}" alt="" loading="lazy"><div class="meta"><div class="s">${esc(h.singer)}</div><div class="t">${esc(h.title)}</div></div>
+       <div class="acts"><button class="icon ghost" data-again="${h.videoId}" data-title="${esc(h.title)}" title="Sing this again">＋</button></div></li>`).join('')}</ul>`;
+  }
+  el.querySelectorAll('[data-remove]').forEach((b) => (b.onclick = async () => {
+    try { await api(`/rooms/${S.code}/remove`, { ...auth(), itemId: b.dataset.remove }); } catch (err) { toast(err.message); }
+  }));
+  el.querySelectorAll('[data-reserve]').forEach((b) => (b.onclick = async () => {
+    try { await api(`/rooms/${S.code}/reserve`, { ...auth(), itemId: b.dataset.reserve }); } catch (err) { toast(err.message); }
+  }));
+  el.querySelectorAll('[data-again]').forEach((b) => (b.onclick = () => addSong({ videoId: b.dataset.again, title: b.dataset.title })));
+}
+
+// ================= add a song =================
+function buildAdd() {
+  $('#pane-add').innerHTML = `
+    <form class="row" id="searchForm">
+      <input id="q" placeholder="Song title or YouTube link" autocomplete="off" enterkeyhint="search">
+      <button class="primary" id="goBtn">Search</button>
+    </form>
+    <p class="small muted" id="addHint" style="margin-top:8px">Search a song, or paste a link from the YouTube app (Share → Copy link).</p>
+    <div id="results"></div>`;
+  $('#searchForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const q = $('#q').value.trim(); if (!q) return;
+    if (/youtu\.?be|^[\w-]{11}$/.test(q)) { await addSong({ url: q }); $('#q').value = ''; return; }
+    if (S.room && !S.room.searchEnabled) { $('#results').innerHTML = `<div class="banner">Search isn't set up on this server yet. Find the song in the YouTube app, tap Share → Copy link, and paste it here.</div>`; return; }
+    $('#results').innerHTML = '<div class="empty">Searching…</div>';
+    try {
+      const { results } = await api('/search?q=' + encodeURIComponent(q));
+      if (!results.length) { $('#results').innerHTML = '<div class="empty">No results. Try another spelling.</div>'; return; }
+      $('#results').innerHTML = results.map((r, i) => `
+        <div class="result" data-i="${i}"><img src="${r.thumb || thumb(r.videoId)}" alt="" loading="lazy">
+        <div style="min-width:0"><div class="t">${esc(r.title)}</div><div class="c">${esc(r.channel)}</div></div></div>`).join('');
+      $('#results').querySelectorAll('.result').forEach((el) => (el.onclick = () => addSong(results[el.dataset.i])));
+    } catch (err) { $('#results').innerHTML = `<div class="banner">${esc(err.message)}</div>`; }
+  };
+}
+
+async function addSong(song) {
+  try {
+    const { position } = await api(`/rooms/${S.code}/add`, { ...auth(), videoId: song.videoId, url: song.url, title: song.title, channel: song.channel });
+    toast(position === 1 && !S.room?.current ? 'Added! You\'re up first 🎤' : `Added! You're #${position} in line`);
+  } catch (err) { toast(err.message, 3500); }
+}
+
+// ================= invite (player only) =================
+function buildInvite() {
+  $('#pane-invite').innerHTML = `
+    <div class="card invite">
+      <div id="qr"></div>
+      <div><div class="small muted">Scan to join, or enter code</div><div class="code">${S.code}</div>
+        <div class="small muted" style="word-break:break-all">${esc(roomUrl().replace(/^https?:\/\//, ''))}</div></div>
+    </div>
+    <div class="row"><button class="primary" style="flex:1" id="share">Share link</button><button class="ghost" style="flex:1" id="copy">Copy link</button></div>
+    <p class="small muted" style="margin-top:12px">Send the link to your group chat. Friends add songs from their own phones, and this phone stays by the speaker.</p>`;
+  try { new QRCode($('#qr'), { text: roomUrl(), width: 240, height: 240, correctLevel: QRCode.CorrectLevel.M }); }
+  catch { $('#qr').classList.add('hidden'); }
+  $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(roomUrl()); toast('Link copied'); } catch { toast(roomUrl(), 5000); } };
+  $('#share').onclick = async () => {
+    if (navigator.share) { try { await navigator.share({ title: 'Join our videoke!', text: `Add your songs 🎤 Room ${S.code}`, url: roomUrl() }); } catch {} }
+    else $('#copy').click();
+  };
+}
+
+// ================= player (speaker phone) =================
+const P = { yt: null, ready: false, started: false, loadedItem: undefined, advancing: false, stallTimer: null, wake: null };
+
+function buildPlayer() {
+  $('#top').innerHTML = `
+    <div class="stage">
+      <div id="yt"></div>
+      <div class="overlay" id="startOverlay">
+        <div class="title">🔊 Connect to the speaker, then tap Start</div>
+        <button class="primary big" id="startBtn" style="max-width:260px">Start</button>
+        <p class="small muted" style="margin:10px 0 0">Keep this page open while singing.</p>
+      </div>
+      <div class="overlay hidden" id="tapOverlay">
+        <div class="title" id="tapTitle">Tap to play</div>
+        <button class="primary big" id="tapBtn" style="max-width:260px">▶ Play</button>
+      </div>
+    </div>
+    <div class="card" style="margin-top:10px">
+      <div id="nowInfo"></div>
+      <div class="controls">
+        <button class="ghost" id="pauseBtn">⏯ Pause</button>
+        <button class="ghost" id="skipBtn">⏭ Skip</button>
+      </div>
+      <p class="small muted" id="nextInfo" style="margin:10px 0 0"></p>
+    </div>`;
+  $('#startBtn').onclick = startPlayer;
+  $('#tapBtn').onclick = () => { $('#tapOverlay').classList.add('hidden'); P.yt?.playVideo(); };
+  $('#skipBtn').onclick = () => skip();
+  $('#pauseBtn').onclick = () => {
+    if (!P.yt || !P.ready) return;
+    P.yt.getPlayerState() === YT.PlayerState.PLAYING ? P.yt.pauseVideo() : P.yt.playVideo();
+  };
+  loadYouTubeApi();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+  setInterval(() => fetch('/api/ping').catch(() => {}), 4 * 60 * 1000); // keep free hosting awake
+}
+
+function loadYouTubeApi() {
+  if (window.YT?.Player) return createYT();
+  window.onYouTubeIframeAPIReady = createYT;
+  const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(s);
+}
+
+function createYT() {
+  P.yt = new YT.Player('yt', {
+    width: '100%', height: '100%',
+    playerVars: { playsinline: 1, rel: 0, modestbranding: 1, autoplay: 1 },
+    events: {
+      onReady: () => { P.ready = true; onPlayerState(); },
+      onStateChange: (e) => {
+        if (e.data === YT.PlayerState.PLAYING) { clearTimeout(P.stallTimer); $('#tapOverlay').classList.add('hidden'); $('#pauseBtn').textContent = '⏸ Pause'; }
+        if (e.data === YT.PlayerState.PAUSED) $('#pauseBtn').textContent = '▶ Play';
+        if (e.data === YT.PlayerState.ENDED) goNext();
+      },
+      onError: (e) => {
+        const cur = S.room?.current;
+        const why = { 2: 'bad video', 5: "can't play here", 100: 'video removed', 101: 'owner blocks playing outside YouTube', 150: 'owner blocks playing outside YouTube' }[e.data] || 'error';
+        toast(`Skipped "${(cur?.title || 'song').slice(0, 40)}" (${why})`, 4500);
+        goNext();
+      },
+    },
+  });
+}
+
+async function startPlayer() {
+  $('#startOverlay').classList.add('hidden');
+  P.started = true;
+  keepAwake();
+  // Unlock audio with this tap: play whatever is current, or pull the first song.
+  if (S.room?.current && P.ready) { P.loadedItem = undefined; onPlayerState(); }
+  else if (S.room?.queue.length) goNext();
+}
+
+async function goNext() {
+  if (P.advancing) return;
+  P.advancing = true;
+  try { await api(`/rooms/${S.code}/next`, { ...auth(), fromItemId: S.room?.current?.id || null }); }
+  catch (err) { toast(err.message); }
+  finally { setTimeout(() => (P.advancing = false), 800); }
+}
+
+function onPlayerState() {
+  const r = S.room; if (!r || !P.ready) return;
+  const cur = r.current;
+  if (!P.started) return;
+  // Nothing playing but songs waiting → start the next one automatically.
+  if (!cur && r.queue.length) { goNext(); return; }
+  const curId = cur?.id || null;
+  if (curId === P.loadedItem) return;
+  P.loadedItem = curId;
+  clearTimeout(P.stallTimer);
+  if (!cur) { P.yt.stopVideo(); return; }
+  P.yt.loadVideoById(cur.videoId);
+  // Some phones block autoplay of the next video; offer a tap if it doesn't start.
+  P.stallTimer = setTimeout(() => {
+    const st = P.yt.getPlayerState?.();
+    if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING && st !== YT.PlayerState.PAUSED) {
+      $('#tapTitle').innerHTML = `Up next: <span style="color:var(--accent2)">${esc(cur.singer)}</span><br><span class="small muted">${esc(cur.title)}</span>`;
+      $('#tapOverlay').classList.remove('hidden');
+    }
+  }, 4000);
+}
+
+async function keepAwake() {
+  if (!P.started || !('wakeLock' in navigator)) return;
+  try { P.wake = await navigator.wakeLock.request('screen'); } catch {}
+}
+
+window.addEventListener('popstate', route);
+route();
+</script>
+</body>
+</html>

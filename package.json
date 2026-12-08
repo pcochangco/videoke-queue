@@ -1,0 +1,14 @@
+{
+  "name": "videoke-queue",
+  "version": "0.1.0",
+  "description": "Karaoke queue for YouTube videos. One phone plays the songs through the speaker, and everyone adds songs from their own phone.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}

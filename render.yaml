@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: videoke-queue
+    runtime: node
+    plan: free
+    buildCommand: "echo no build step"
+    startCommand: node server.js
+    healthCheckPath: /api/ping
+    envVars:
+      - key: YT_API_KEY
+        sync: false   # paste your YouTube Data API key in the Render dashboard
+      - key: MAX_PER_SINGER
+        value: "3"

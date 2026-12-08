@@ -1,0 +1,118 @@
+// API tests: node test.js  (starts the server on a random port)
+const { spawn } = require('child_process');
+const assert = require('assert');
+const http = require('http');
+
+const PORT = 3900 + Math.floor(Math.random() * 90);
+const base = `http://127.0.0.1:${PORT}`;
+const srv = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT, YT_API_KEY: '' }, stdio: 'pipe' });
+
+async function call(path, body) {
+  const r = await fetch(base + '/api' + path, body === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  return { status: r.status, json: await r.json().catch(() => ({})) };
+}
+
+function sse(path) {
+  const events = [];
+  const req = http.get(base + path, (res) => {
+    let buf = '';
+    res.on('data', (c) => {
+      buf += c;
+      let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+        const line = chunk.split('\n').find((l) => l.startsWith('data: '));
+        if (line) events.push(JSON.parse(line.slice(6)));
+      }
+    });
+  });
+  return { events, close: () => req.destroy() };
+}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+(async () => {
+  for (let i = 0; i < 50; i++) { try { await call('/ping'); break; } catch { await wait(100); } }
+  let passed = 0; const ok = (name) => { passed++; console.log('  ✓', name); };
+
+  const { json: room } = await call('/rooms', {});
+  assert.match(room.code, /^[A-Z2-9]{4}$/); ok('create room');
+  const R = `/rooms/${room.code}`;
+
+  const host = (await call(R + '/join', { name: 'Host', hostToken: room.hostToken })).json;
+  const jun = (await call(R + '/join', { name: 'Jun' })).json;
+  const ana = (await call(R + '/join', { name: 'Ana' })).json;
+  assert(jun.singerToken && ana.singerToken); ok('guests join');
+
+  assert.strictEqual((await call(R + '/join', { name: '  ' })).status, 400); ok('empty name rejected');
+
+  const player = sse(`/api${R}/events?hostToken=${room.hostToken}`);
+  const guestStream = sse(`/api${R}/events`);
+  await wait(150);
+  assert(guestStream.events.at(-1).playerOnline, 'player online'); ok('SSE stream + player presence');
+
+  // Titles supplied (avoids network). Jun adds 3, Ana adds 1 later → Ana should be 2nd.
+  const add = (who, v, title) => call(R + '/add', { ...who, videoId: v, title });
+  assert.strictEqual((await add(jun, 'aaaaaaaaaaa', 'Jun 1')).status, 200);
+  await add(jun, 'bbbbbbbbbbb', 'Jun 2');
+  await add(jun, 'ccccccccccc', 'Jun 3');
+  const r4 = await add(jun, 'ddddddddddd', 'Jun 4');
+  assert.strictEqual(r4.status, 429); ok('per-singer limit (3)');
+  const anaAdd = await add(ana, 'eeeeeeeeeee', 'Ana 1');
+  assert.strictEqual(anaAdd.json.position, 2); ok('fair rotation puts Ana 2nd');
+
+  assert.strictEqual((await call(R + '/add', { ...jun, url: 'https://youtu.be/xyzxyzxyz12', title: 'Link' })).status, 429);
+  assert.strictEqual((await call(R + '/add', { ...ana, url: 'not a link' })).status, 400); ok('bad link rejected');
+  assert.strictEqual((await call(R + '/add', { videoId: 'aaaaaaaaaaa', title: 'x' })).status, 401); ok('must join to add');
+
+  let st = (await call(R)).json;
+  assert.deepStrictEqual(st.queue.map((q) => q.title), ['Jun 1', 'Ana 1', 'Jun 2', 'Jun 3']); ok('queue order');
+
+  // Ana can't skip (nothing current) / can't remove Jun's song
+  const jun2 = st.queue[2].id;
+  assert.strictEqual((await call(R + '/remove', { ...ana, itemId: jun2 })).status, 403); ok('cannot remove others\' songs');
+  assert.strictEqual((await call(R + '/next', { ...ana, fromItemId: null })).status, 403); ok('guest cannot skip others');
+
+  // Player starts → Jun 1 current
+  await call(R + '/next', { hostToken: room.hostToken, fromItemId: null });
+  st = (await call(R)).json;
+  assert.strictEqual(st.current.title, 'Jun 1');
+  // Duplicate "ended" event with stale id does nothing
+  const stale = await call(R + '/next', { hostToken: room.hostToken, fromItemId: 'nope' });
+  assert(stale.json.stale); assert.strictEqual((await call(R)).json.current.title, 'Jun 1'); ok('stale advance ignored');
+
+  // Jun skips his own song
+  assert.strictEqual((await call(R + '/next', { ...jun, fromItemId: st.current.id })).status, 200);
+  st = (await call(R)).json;
+  assert.strictEqual(st.current.title, 'Ana 1');
+  assert.strictEqual(st.history[0].title, 'Jun 1'); ok('singer skips own song → history');
+
+  // Host reserves Jun 3 to the front
+  const jun3 = st.queue.find((q) => q.title === 'Jun 3').id;
+  await call(R + '/reserve', { hostToken: room.hostToken, itemId: jun3 });
+  st = (await call(R)).json;
+  assert.strictEqual(st.queue[0].title, 'Jun 3'); ok('host reserve moves to front');
+
+  // Jun removes own
+  await call(R + '/remove', { ...jun, itemId: jun2 });
+  st = (await call(R)).json;
+  assert(!st.queue.some((q) => q.id === jun2)); ok('remove own song');
+
+  await wait(100);
+  assert(guestStream.events.length >= 8, 'live updates received'); ok(`live updates pushed (${guestStream.events.length})`);
+
+  player.close(); await wait(150);
+  assert.strictEqual((await call(R)).json.playerOnline, false); ok('player offline detected');
+
+  assert.strictEqual((await call('/search?q=hello')).status, 503); ok('search disabled without key');
+  assert.strictEqual((await call('/rooms/ZZZZ')).status, 404); ok('unknown room 404');
+
+  const page = await fetch(base + '/r/' + room.code);
+  assert.strictEqual(page.status, 200); assert((await page.text()).includes('Videoke Queue')); ok('guest link serves app');
+  assert.strictEqual((await fetch(base + '/../server.js')).status, 404); ok('no path traversal');
+
+  guestStream.close();
+  console.log(`\n${passed} passed`);
+  srv.kill(); process.exit(0);
+})().catch((e) => { console.error('FAILED:', e); srv.kill(); process.exit(1); });

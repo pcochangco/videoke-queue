@@ -1,0 +1,331 @@
+// Videoke Queue — zero-dependency Node server.
+// One "player" phone (connected to the speaker) plays YouTube karaoke videos;
+// everyone else joins the room from their own phone and adds songs.
+// Real-time updates use Server-Sent Events (SSE). State lives in memory.
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const PORT = process.env.PORT || 3000;
+const YT_API_KEY = process.env.YT_API_KEY || '';
+const MAX_PER_SINGER = Number(process.env.MAX_PER_SINGER || 3);
+const ROOM_IDLE_MS = 12 * 60 * 60 * 1000; // drop rooms idle for 12h
+const SEARCH_CACHE_MS = 24 * 60 * 60 * 1000;
+const PUBLIC_DIR = path.join(__dirname, 'public');
+
+/** @type {Map<string, any>} */
+const rooms = new Map();
+const searchCache = new Map();
+
+// ---------- helpers ----------
+const id = (n = 9) => crypto.randomBytes(n).toString('base64url');
+
+function newRoomCode() {
+  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I confusion
+  for (;;) {
+    let code = '';
+    for (let i = 0; i < 4; i++) code += letters[crypto.randomInt(letters.length)];
+    if (!rooms.has(code)) return code;
+  }
+}
+
+function send(res, status, body, headers = {}) {
+  const data = typeof body === 'string' ? body : JSON.stringify(body);
+  res.writeHead(status, {
+    'Content-Type': typeof body === 'string' ? 'text/plain; charset=utf-8' : 'application/json',
+    'Cache-Control': 'no-store',
+    ...headers,
+  });
+  res.end(data);
+}
+
+function readJson(req) {
+  return new Promise((resolve) => {
+    let raw = '';
+    req.on('data', (c) => {
+      raw += c;
+      if (raw.length > 10_000) req.destroy();
+    });
+    req.on('end', () => {
+      try { resolve(raw ? JSON.parse(raw) : {}); } catch { resolve({}); }
+    });
+  });
+}
+
+function parseVideoId(input) {
+  if (!input) return null;
+  const s = String(input).trim();
+  if (/^[\w-]{11}$/.test(s)) return s;
+  try {
+    const u = new URL(s);
+    const host = u.hostname.replace(/^www\.|^m\.|^music\./, '');
+    if (host === 'youtu.be') return u.pathname.slice(1, 12) || null;
+    if (host === 'youtube.com') {
+      if (u.searchParams.get('v')) return u.searchParams.get('v').slice(0, 11);
+      const m = u.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]{11})/);
+      if (m) return m[1];
+    }
+  } catch {}
+  return null;
+}
+
+async function videoTitle(videoId) {
+  try {
+    const url = `https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v=${videoId}`;
+    const r = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    if (!r.ok) return null;
+    const j = await r.json();
+    return { title: j.title, channel: j.author_name };
+  } catch {
+    return null;
+  }
+}
+
+const decode = (s) =>
+  String(s || '')
+    .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+
+// ---------- room logic ----------
+function touch(room) { room.lastActive = Date.now(); }
+
+// Fair order: round-robin by singer. Each pending item gets a "round" equal to
+// how many songs that singer has already sung (or is singing) plus how many of
+// their queued songs are ahead of it; sort by (round, addedAt). So someone who
+// hasn't sung yet always goes before someone singing their 2nd song.
+// Reserved items (host-bumped) always go first.
+function orderedQueue(room) {
+  const seen = new Map();
+  for (const h of [...room.history, room.current]) {
+    if (h) seen.set(h.singerId, (seen.get(h.singerId) || 0) + 1);
+  }
+  const withRound = [...room.queue]
+    .sort((a, b) => a.addedAt - b.addedAt)
+    .map((item) => {
+      const r = seen.get(item.singerId) || 0;
+      seen.set(item.singerId, r + 1);
+      return { item, round: item.reserved ? -1 : r };
+    });
+  withRound.sort((a, b) => a.round - b.round || a.item.addedAt - b.item.addedAt);
+  return withRound.map((x) => x.item);
+}
+
+function publicState(room) {
+  const singerName = (sid) => room.singers.get(sid)?.name || '?';
+  const pub = (it) => it && {
+    id: it.id, videoId: it.videoId, title: it.title, channel: it.channel,
+    singerId: it.singerId, singer: singerName(it.singerId), reserved: !!it.reserved,
+  };
+  return {
+    code: room.code,
+    current: pub(room.current),
+    queue: orderedQueue(room).map(pub),
+    history: room.history.slice(-20).reverse().map(pub),
+    singers: [...room.singers.values()].map((s) => ({ id: s.id, name: s.name })),
+    maxPerSinger: MAX_PER_SINGER,
+    searchEnabled: !!YT_API_KEY,
+    playerOnline: room.playerClients > 0,
+  };
+}
+
+function broadcast(room) {
+  touch(room);
+  const payload = `data: ${JSON.stringify(publicState(room))}\n\n`;
+  for (const res of room.clients) res.write(payload);
+}
+
+function advance(room) {
+  if (room.current) room.history.push(room.current);
+  const next = orderedQueue(room)[0] || null;
+  if (next) room.queue = room.queue.filter((q) => q.id !== next.id);
+  room.current = next;
+  broadcast(room);
+}
+
+function auth(room, body) {
+  const isHost = body.hostToken && body.hostToken === room.hostToken;
+  const singer = room.singers.get(body.singerId);
+  const isSinger = singer && singer.token === body.singerToken;
+  return { isHost, isSinger, singer: isSinger ? singer : null };
+}
+
+// ---------- API ----------
+async function api(req, res, url) {
+  const parts = url.pathname.split('/').filter(Boolean); // ['api', ...]
+
+  if (req.method === 'GET' && parts[1] === 'ping') return send(res, 200, { ok: true });
+
+  if (req.method === 'GET' && parts[1] === 'search') {
+    if (!YT_API_KEY) return send(res, 503, { error: 'Search is not set up. Paste a YouTube link instead.' });
+    const q = (url.searchParams.get('q') || '').trim().slice(0, 100);
+    if (!q) return send(res, 400, { error: 'Type a song name.' });
+    const query = /karaoke|videoke|minus one|instrumental/i.test(q) ? q : `${q} karaoke`;
+    const key = query.toLowerCase();
+    const cached = searchCache.get(key);
+    if (cached && Date.now() - cached.at < SEARCH_CACHE_MS) return send(res, 200, { results: cached.results, cached: true });
+    const params = new URLSearchParams({
+      part: 'snippet', type: 'video', maxResults: '15', q: query,
+      videoEmbeddable: 'true', videoSyndicated: 'true', key: YT_API_KEY,
+    });
+    try {
+      const r = await fetch(`https://www.googleapis.com/youtube/v3/search?${params}`, { signal: AbortSignal.timeout(8000) });
+      const j = await r.json();
+      if (!r.ok) {
+        const quota = JSON.stringify(j).includes('quota');
+        return send(res, 503, { error: quota ? 'Daily search limit reached. Paste a YouTube link instead.' : 'Search failed. Paste a YouTube link instead.' });
+      }
+      const results = (j.items || []).map((it) => ({
+        videoId: it.id.videoId,
+        title: decode(it.snippet.title),
+        channel: decode(it.snippet.channelTitle),
+        thumb: it.snippet.thumbnails?.medium?.url || it.snippet.thumbnails?.default?.url,
+      }));
+      searchCache.set(key, { at: Date.now(), results });
+      return send(res, 200, { results });
+    } catch {
+      return send(res, 503, { error: 'Search failed. Paste a YouTube link instead.' });
+    }
+  }
+
+  if (req.method === 'POST' && parts[1] === 'rooms' && parts.length === 2) {
+    const code = newRoomCode();
+    const room = {
+      code, hostToken: id(18), singers: new Map(), queue: [], current: null, history: [],
+      clients: new Set(), playerClients: 0, lastActive: Date.now(),
+    };
+    rooms.set(code, room);
+    return send(res, 200, { code, hostToken: room.hostToken });
+  }
+
+  if (parts[1] !== 'rooms' || !parts[2]) return send(res, 404, { error: 'Not found' });
+  const room = rooms.get(parts[2].toUpperCase());
+  if (!room) return send(res, 404, { error: 'Room not found. It may have ended — ask the host for a new link.' });
+  const action = parts[3];
+
+  // Live updates stream
+  if (req.method === 'GET' && action === 'events') {
+    const isPlayer = url.searchParams.get('hostToken') === room.hostToken;
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store',
+      Connection: 'keep-alive', 'X-Accel-Buffering': 'no',
+    });
+    res.write('retry: 2000\n\n');
+    room.clients.add(res);
+    if (isPlayer) room.playerClients++;
+    broadcast(room);
+    const keepAlive = setInterval(() => res.write(': ka\n\n'), 20000);
+    req.on('close', () => {
+      clearInterval(keepAlive);
+      room.clients.delete(res);
+      if (isPlayer) { room.playerClients--; broadcast(room); }
+    });
+    return;
+  }
+
+  if (req.method === 'GET' && !action) return send(res, 200, publicState(room));
+  if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' });
+
+  const body = await readJson(req);
+  const { isHost, isSinger, singer } = auth(room, body);
+
+  if (action === 'join') {
+    const name = String(body.name || '').trim().slice(0, 24);
+    if (!name) return send(res, 400, { error: 'Enter your name.' });
+    // Re-joining with an existing identity just renames.
+    if (isSinger) { singer.name = name; broadcast(room); return send(res, 200, { singerId: singer.id, singerToken: singer.token }); }
+    const s = { id: id(6), token: id(18), name };
+    room.singers.set(s.id, s);
+    broadcast(room);
+    return send(res, 200, { singerId: s.id, singerToken: s.token });
+  }
+
+  if (action === 'add') {
+    if (!isSinger) return send(res, 401, { error: 'Join the room first.' });
+    const videoId = parseVideoId(body.videoId || body.url);
+    if (!videoId) return send(res, 400, { error: "That doesn't look like a YouTube link." });
+    const mine = room.queue.filter((q) => q.singerId === singer.id).length;
+    if (!isHost && mine >= MAX_PER_SINGER) return send(res, 429, { error: `You already have ${MAX_PER_SINGER} songs in line. Wait for your turn!` });
+    let title = body.title ? String(body.title).slice(0, 200) : null;
+    let channel = body.channel ? String(body.channel).slice(0, 100) : null;
+    if (!title) {
+      const meta = await videoTitle(videoId);
+      if (!meta) return send(res, 400, { error: "Couldn't find that video. It may be private or deleted." });
+      ({ title, channel } = meta);
+    }
+    const item = { id: id(6), videoId, title, channel, singerId: singer.id, addedAt: Date.now(), reserved: false };
+    room.queue.push(item);
+    broadcast(room);
+    const pos = orderedQueue(room).findIndex((q) => q.id === item.id) + 1;
+    return send(res, 200, { ok: true, position: pos });
+  }
+
+  if (action === 'remove') {
+    const item = room.queue.find((q) => q.id === body.itemId);
+    if (!item) return send(res, 404, { error: 'Song not in queue.' });
+    if (!isHost && !(isSinger && item.singerId === singer.id)) return send(res, 403, { error: 'You can only remove your own songs.' });
+    room.queue = room.queue.filter((q) => q.id !== item.id);
+    broadcast(room);
+    return send(res, 200, { ok: true });
+  }
+
+  if (action === 'reserve') {
+    if (!isHost) return send(res, 403, { error: 'Only the host can do that.' });
+    const item = room.queue.find((q) => q.id === body.itemId);
+    if (!item) return send(res, 404, { error: 'Song not in queue.' });
+    item.reserved = !item.reserved;
+    broadcast(room);
+    return send(res, 200, { ok: true });
+  }
+
+  // Move to next song. `fromItemId` guards against double-advancing when the
+  // player's "ended" event and a skip tap arrive at the same time.
+  if (action === 'next') {
+    const cur = room.current;
+    if (body.fromItemId !== undefined && (cur?.id || null) !== (body.fromItemId || null)) {
+      return send(res, 200, { ok: true, stale: true });
+    }
+    const ownSong = cur && isSinger && cur.singerId === singer.id;
+    if (!isHost && !ownSong) return send(res, 403, { error: 'Only the host or the current singer can skip.' });
+    advance(room);
+    return send(res, 200, { ok: true });
+  }
+
+  return send(res, 404, { error: 'Not found' });
+}
+
+// ---------- static files ----------
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png' };
+
+function serveStatic(req, res, url) {
+  let p = url.pathname;
+  // /r/CODE (guest link) and / both serve the single-page app
+  if (p === '/' || p.startsWith('/r/') || p === '/host') p = '/index.html';
+  const file = path.join(PUBLIC_DIR, path.normalize(p).replace(/^(\.\.[/\\])+/, ''));
+  if (!file.startsWith(PUBLIC_DIR)) return send(res, 403, 'Forbidden');
+  fs.readFile(file, (err, data) => {
+    if (err) return send(res, 404, 'Not found');
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    res.end(data);
+  });
+}
+
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  if (url.pathname.startsWith('/api/')) {
+    api(req, res, url).catch((e) => { console.error(e); send(res, 500, { error: 'Server error' }); });
+  } else {
+    serveStatic(req, res, url);
+  }
+});
+
+// Clean up idle rooms
+setInterval(() => {
+  const now = Date.now();
+  for (const [code, room] of rooms) {
+    if (room.clients.size === 0 && now - room.lastActive > ROOM_IDLE_MS) rooms.delete(code);
+  }
+}, 10 * 60 * 1000).unref();
+
+server.listen(PORT, () => console.log(`Videoke Queue running on http://localhost:${PORT}`));
