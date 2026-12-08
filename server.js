@@ -97,6 +97,10 @@ function touch(room) { room.lastActive = Date.now(); }
 // hasn't sung yet always goes before someone singing their 2nd song.
 // Reserved items (host-bumped) always go first.
 function orderedQueue(room) {
+  // Default: first come, first served (reserved songs still go first).
+  if (!room.fairTurns) {
+    return [...room.queue].sort((a, b) => (b.reserved - a.reserved) || a.addedAt - b.addedAt);
+  }
   const seen = new Map();
   for (const h of [...room.history, room.current]) {
     if (h) seen.set(h.singerId, (seen.get(h.singerId) || 0) + 1);
@@ -125,6 +129,7 @@ function publicState(room) {
     history: room.history.slice(-20).reverse().map(pub),
     singers: [...room.singers.values()].map((s) => ({ id: s.id, name: s.name })),
     maxPerSinger: MAX_PER_SINGER,
+    fairTurns: !!room.fairTurns,
     searchEnabled: !!YT_API_KEY,
     playerOnline: room.playerClients > 0,
   };
@@ -194,6 +199,7 @@ async function api(req, res, url) {
     const room = {
       code, hostToken: id(18), singers: new Map(), queue: [], current: null, history: [],
       clients: new Set(), playerClients: 0, lastActive: Date.now(),
+      fairTurns: false, // host can turn on from the speaker phone
     };
     rooms.set(code, room);
     return send(res, 200, { code, hostToken: room.hostToken });
@@ -268,6 +274,13 @@ async function api(req, res, url) {
     room.queue = room.queue.filter((q) => q.id !== item.id);
     broadcast(room);
     return send(res, 200, { ok: true });
+  }
+
+  if (action === 'settings') {
+    if (!isHost) return send(res, 403, { error: 'Only the speaker phone can change settings.' });
+    if (typeof body.fairTurns === 'boolean') room.fairTurns = body.fairTurns;
+    broadcast(room);
+    return send(res, 200, { ok: true, fairTurns: room.fairTurns });
   }
 
   if (action === 'reserve') {

@@ -88,6 +88,13 @@
   .toast.show { opacity: 1; }
   .banner { background: rgba(255,61,139,.12); border: 1px solid rgba(255,61,139,.35); color: #ffc2da; padding: 10px 12px; border-radius: 12px; font-size: 14px; margin: 10px 0; }
   .hidden { display: none !important; }
+  .switch-row { display: flex; gap: 14px; align-items: center; justify-content: space-between; cursor: pointer; }
+  .switch { appearance: none; -webkit-appearance: none; width: 52px; height: 30px; flex: none; padding: 0; border: 0;
+    border-radius: 99px; background: var(--line); position: relative; transition: background .2s; cursor: pointer; }
+  .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%;
+    background: #fff; transition: transform .2s; }
+  .switch:checked { background: var(--ok); }
+  .switch:checked::after { transform: translateX(22px); }
 </style>
 </head>
 <body>
@@ -218,7 +225,7 @@ function enterRoom() {
     <div class="tabs">
       <button data-tab="queue">Queue</button>
       <button data-tab="add">Add a song</button>
-      ${S.role === 'player' ? '<button data-tab="invite">Invite</button>' : ''}
+      ${S.role === 'player' ? '<button data-tab="invite">Invite ⚙︎</button>' : ''}
     </div>
     <section id="pane-queue"></section>
     <section id="pane-add"></section>
@@ -256,6 +263,7 @@ function render() {
     LS.del('vq:singer:' + S.code); S.me = null; return renderJoin();
   }
   renderTop(); renderQueue();
+  const ft = $('#fairToggle'); if (ft) ft.checked = !!r.fairTurns;
   if (S.role === 'player') onPlayerState();
   const tabBtn = app.querySelector('.tabs [data-tab="queue"]');
   if (tabBtn) tabBtn.textContent = `Queue${r.queue.length ? ` (${r.queue.length})` : ''}`;
@@ -312,7 +320,7 @@ function renderQueue() {
           ${isHost || mine ? `<button class="icon ghost" data-remove="${q.id}" title="Remove">✕</button>` : ''}
         </div></li>`;
     }).join('')}</ul>
-    <p class="small muted" style="text-align:center">Turns rotate fairly: everyone gets one song before anyone gets a second.</p>`;
+    <p class="small muted" style="text-align:center">${r.fairTurns ? 'Fair turns on: everyone gets one song before anyone gets a second.' : 'Songs play in the order they were added.'}</p>`;
   }
   if (r.history.length) {
     el.innerHTML += `<h2>Already sung</h2><ul class="list">${r.history.slice(0, 8).map((h) =>
@@ -370,7 +378,19 @@ function buildInvite() {
         <div class="small muted" style="word-break:break-all">${esc(roomUrl().replace(/^https?:\/\//, ''))}</div></div>
     </div>
     <div class="row"><button class="primary" style="flex:1" id="share">Share link</button><button class="ghost" style="flex:1" id="copy">Copy link</button></div>
-    <p class="small muted" style="margin-top:12px">Send the link to your group chat. Friends add songs from their own phones, and this phone stays by the speaker.</p>`;
+    <p class="small muted" style="margin-top:12px">Send the link to your group chat. Friends add songs from their own phones, and this phone stays by the speaker.</p>
+    <h2>Settings</h2>
+    <label class="card switch-row">
+      <div><div style="font-weight:600">Fair turns</div>
+        <div class="small muted">Everyone sings once before anyone sings twice. When off, songs play in the order they were added.</div></div>
+      <input type="checkbox" id="fairToggle" class="switch">
+    </label>`;
+  $('#fairToggle').onchange = async (e) => {
+    try {
+      await api(`/rooms/${S.code}/settings`, { ...auth(), fairTurns: e.target.checked });
+      toast(e.target.checked ? 'Fair turns on' : 'Fair turns off: first come, first served');
+    } catch (err) { e.target.checked = !e.target.checked; toast(err.message); }
+  };
   try { new QRCode($('#qr'), { text: roomUrl(), width: 240, height: 240, correctLevel: QRCode.CorrectLevel.M }); }
   catch { $('#qr').classList.add('hidden'); }
   $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(roomUrl()); toast('Link copied'); } catch { toast(roomUrl(), 5000); } };

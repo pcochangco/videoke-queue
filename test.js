@@ -60,7 +60,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const r4 = await add(jun, 'ddddddddddd', 'Jun 4');
   assert.strictEqual(r4.status, 429); ok('per-singer limit (3)');
   const anaAdd = await add(ana, 'eeeeeeeeeee', 'Ana 1');
-  assert.strictEqual(anaAdd.json.position, 2); ok('fair rotation puts Ana 2nd');
+  assert.strictEqual(anaAdd.json.position, 4); ok('default is first come, first served (Ana 4th)');
+
+  assert.strictEqual((await call(R + '/settings', { ...ana, fairTurns: true })).status, 403); ok('guest cannot change settings');
+  await call(R + '/settings', { hostToken: room.hostToken, fairTurns: true });
+  const fairState = (await call(R)).json;
+  assert.strictEqual(fairState.fairTurns, true);
+  assert.strictEqual(fairState.queue[1].title, 'Ana 1'); ok('fair turns on → Ana moves to 2nd');
 
   assert.strictEqual((await call(R + '/add', { ...jun, url: 'https://youtu.be/xyzxyzxyz12', title: 'Link' })).status, 429);
   assert.strictEqual((await call(R + '/add', { ...ana, url: 'not a link' })).status, 400); ok('bad link rejected');
