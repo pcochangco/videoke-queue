@@ -9,6 +9,7 @@ No more passing the phone around. The phone connected to the Bluetooth speaker p
 3. Tap **Start** on the speaker phone. Songs play back-to-back automatically.
 
 Features:
+- **Invite from any phone:** the pink 📲 Invite button (top of every screen) opens a big QR code, the room code, and Share/Copy link. Guests can invite more friends too, so the speaker phone doesn't have to
 - **One-phone groups:** the speaker phone can add songs too. Pick "Who's singing?" (tap a name or type a new one) before adding
 - Songs play in the order they were added. You can turn on **Fair turns** from the speaker phone (Invite ⚙︎ tab) so everyone sings once before anyone sings twice
 - Up to 3 songs in line per person (change this with `MAX_PER_SINGER`)

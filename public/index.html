@@ -39,7 +39,6 @@
   .logo { font-size: 54px; margin-top: 30px; }
   .code { font-family: ui-monospace, Menlo, monospace; letter-spacing: 4px; font-weight: 800; color: var(--accent2); }
   .topbar { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; }
-  .topbar .code { font-size: 20px; }
   .pill { font-size: 12px; padding: 3px 9px; border-radius: 99px; background: var(--panel2); color: var(--muted); }
   .pill.on { background: rgba(62,230,160,.15); color: var(--ok); }
 
@@ -77,10 +76,6 @@
   .result .t { font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .result .c { font-size: 12px; color: var(--muted); }
 
-  .invite { display: flex; gap: 14px; align-items: center; }
-  #qr { background: #fff; padding: 8px; border-radius: 10px; flex: none; line-height: 0; }
-  #qr img, #qr canvas { width: 120px !important; height: 120px !important; }
-  .invite .code { font-size: 34px; }
 
   .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%);
     background: #fff; color: #111; padding: 12px 18px; border-radius: 12px; font-weight: 600; font-size: 15px;
@@ -88,6 +83,19 @@
   .toast.show { opacity: 1; }
   .banner { background: rgba(255,61,139,.12); border: 1px solid rgba(255,61,139,.35); color: #ffc2da; padding: 10px 12px; border-radius: 12px; font-size: 14px; margin: 10px 0; }
   .hidden { display: none !important; }
+  .invite-btn { background: var(--accent); color: #fff; padding: 8px 12px; border-radius: 99px; font-size: 15px; display: flex; gap: 8px; align-items: center; }
+  .invite-btn .code { color: #fff; font-size: 15px; letter-spacing: 2px; }
+  .invite-nudge { width: 100%; margin: 4px 0 8px; font-size: 15px; }
+  .sheet-wrap { position: fixed; inset: 0; background: rgba(5,4,12,0); z-index: 20; display: flex; align-items: flex-end; justify-content: center; transition: background .2s; }
+  .sheet-wrap.open { background: rgba(5,4,12,.7); }
+  .sheet { width: 100%; max-width: 520px; background: var(--panel); border-radius: 22px 22px 0 0; padding: 10px 18px calc(18px + env(safe-area-inset-bottom));
+    text-align: center; transform: translateY(100%); transition: transform .25s ease-out; max-height: 95dvh; overflow: auto; }
+  .sheet-wrap.open .sheet { transform: none; }
+  .grab { width: 40px; height: 5px; border-radius: 9px; background: var(--line); margin: 0 auto 12px; }
+  .sheet-title { font-size: 20px; font-weight: 800; margin-bottom: 14px; }
+  .qr-big { --qr: 240px; background: #fff; padding: 14px; border-radius: 18px; display: inline-block; line-height: 0; margin-bottom: 12px; }
+  .qr-big img, .qr-big canvas { width: var(--qr) !important; height: var(--qr) !important; }
+  .code-big { font-size: 44px; margin-top: 2px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .chips:empty { display: none; }
   .chip { padding: 6px 12px; font-size: 14px; border-radius: 99px; background: var(--panel2); font-weight: 500; }
@@ -223,28 +231,31 @@ function enterRoom() {
   app.innerHTML = `
     <div class="topbar">
       <a href="/" class="muted small" style="text-decoration:none">🎤 Videoke Queue</a>
-      <span>Room <span class="code">${S.code}</span></span>
+      <button class="invite-btn" id="inviteBtn" aria-label="Invite friends">📲 Invite <span class="code">${S.code}</span></button>
     </div>
     <div id="top"></div>
     <div class="tabs">
       <button data-tab="queue">Queue</button>
       <button data-tab="add">Add a song</button>
-      ${S.role === 'player' ? '<button data-tab="invite">Invite ⚙︎</button>' : ''}
+      ${S.role === 'player' ? '<button data-tab="settings">⚙︎ Settings</button>' : ''}
     </div>
     <section id="pane-queue"></section>
     <section id="pane-add"></section>
-    <section id="pane-invite"></section>`;
+    <section id="pane-settings"></section>`;
   app.querySelectorAll('.tabs button').forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
-  if (S.role === 'player') { buildPlayer(); buildInvite(); }
+  $('#inviteBtn').onclick = openInvite;
+  if (S.role === 'player') { buildPlayer(); buildSettings(); }
   buildAdd();
-  setTab(S.role === 'player' ? 'invite' : 'add');
+  setTab('add');
   connect();
+  // Speaker phone: show the invite sheet once, right after the room is made.
+  if (S.role === 'player' && !LS.get('vq:invited:' + S.code)) { LS.set('vq:invited:' + S.code, 1); openInvite(); }
 }
 
 function setTab(tab) {
   S.tab = tab;
   app.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-  ['queue', 'add', 'invite'].forEach((t) => $('#pane-' + t)?.classList.toggle('hidden', t !== tab));
+  ['queue', 'add', 'settings'].forEach((t) => $('#pane-' + t)?.classList.toggle('hidden', t !== tab));
   if (tab === 'add') setTimeout(() => $('#q')?.focus({ preventScroll: true }), 50);
 }
 
@@ -297,7 +308,9 @@ function renderTop() {
         ${mine ? '<button class="ghost big" id="skipMine" style="margin-top:10px">Skip my song</button>' : ''}`
       : '<div class="muted">Nothing playing yet.</div>'}
     </div>
+    <button class="ghost invite-nudge" id="nudgeInvite">📲 Invite friends: show QR or share link</button>
     ${myNext >= 0 ? `<p class="small" style="text-align:center">Your next song is <b>#${myNext + 1}</b> in line${myNext === 0 ? ' — get ready! 🔥' : ''}</p>` : ''}`;
+  $('#nudgeInvite').onclick = openInvite;
   const sk = $('#skipMine');
   if (sk) sk.onclick = () => skip();
 }
@@ -312,7 +325,7 @@ function renderQueue() {
   const r = S.room, el = $('#pane-queue');
   const isHost = S.role === 'player';
   if (!r.queue.length) {
-    el.innerHTML = `<div class="empty">No songs in line.<br><button class="primary" style="margin-top:12px" onclick="setTab('add')">Add a song</button></div>`;
+    el.innerHTML = `<div class="empty">No songs in line.<br><div class="row" style="justify-content:center;margin-top:12px"><button class="primary" onclick="setTab('add')">Add a song</button><button class="ghost" onclick="openInvite()">📲 Invite friends</button></div></div>`;
   } else {
     el.innerHTML = `<ul class="list">${r.queue.map((q, i) => {
       const mine = q.singerId === S.me?.singerId;
@@ -395,16 +408,8 @@ function renderChips() {
 }
 
 // ================= invite (player only) =================
-function buildInvite() {
-  $('#pane-invite').innerHTML = `
-    <div class="card invite">
-      <div id="qr"></div>
-      <div><div class="small muted">Scan to join, or enter code</div><div class="code">${S.code}</div>
-        <div class="small muted" style="word-break:break-all">${esc(roomUrl().replace(/^https?:\/\//, ''))}</div></div>
-    </div>
-    <div class="row"><button class="primary" style="flex:1" id="share">Share link</button><button class="ghost" style="flex:1" id="copy">Copy link</button></div>
-    <p class="small muted" style="margin-top:12px">Send the link to your group chat. Friends add songs from their own phones, and this phone stays by the speaker.</p>
-    <h2>Settings</h2>
+function buildSettings() {
+  $('#pane-settings').innerHTML = `
     <label class="card switch-row">
       <div><div style="font-weight:600">Fair turns</div>
         <div class="small muted">Everyone sings once before anyone sings twice. When off, songs play in the order they were added.</div></div>
@@ -416,14 +421,53 @@ function buildInvite() {
       toast(e.target.checked ? 'Fair turns on' : 'Fair turns off: first come, first served');
     } catch (err) { e.target.checked = !e.target.checked; toast(err.message); }
   };
-  try { new QRCode($('#qr'), { text: roomUrl(), width: 240, height: 240, correctLevel: QRCode.CorrectLevel.M }); }
-  catch { $('#qr').classList.add('hidden'); }
-  $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(roomUrl()); toast('Link copied'); } catch { toast(roomUrl(), 5000); } };
-  $('#share').onclick = async () => {
-    if (navigator.share) { try { await navigator.share({ title: 'Join our videoke!', text: `Add your songs 🎤 Room ${S.code}`, url: roomUrl() }); } catch {} }
-    else $('#copy').click();
-  };
 }
+
+// ================= invite sheet (every phone) =================
+async function shareLink() {
+  const data = { title: 'Join our videoke! 🎤', text: `Add your songs to our videoke queue 🎤 Room ${S.code}`, url: roomUrl() };
+  if (navigator.share) { try { await navigator.share(data); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  copyLink();
+}
+async function copyLink() {
+  try { await navigator.clipboard.writeText(roomUrl()); toast('Link copied. Paste it in your group chat'); }
+  catch { toast(roomUrl(), 6000); }
+}
+
+function openInvite() {
+  closeInvite();
+  const sheet = document.createElement('div');
+  sheet.id = 'inviteSheet'; sheet.className = 'sheet-wrap';
+  sheet.innerHTML = `
+    <div class="sheet" role="dialog" aria-label="Invite friends">
+      <div class="grab"></div>
+      <div class="sheet-title">Invite friends to sing</div>
+      <div id="qrBig" class="qr-big"></div>
+      <div class="small muted">Scan with the phone camera, or go to <b style="color:var(--text)">${esc(location.host)}</b> and enter</div>
+      <div class="code code-big">${S.code}</div>
+      <div class="row" style="margin-top:14px">
+        <button class="primary big" id="sheetShare" style="flex:1.4">Share link</button>
+        <button class="ghost big" id="sheetCopy" style="flex:1">Copy</button>
+      </div>
+      <p class="small muted" style="margin:12px 0 2px">${S.role === 'player'
+        ? 'Friends can invite others from their own phones too. The speaker phone can stay by the speaker.'
+        : 'Show this QR to friends or share the link. Anyone in the room can invite more people.'}</p>
+      <button class="ghost" id="sheetClose" style="width:100%;margin-top:10px">Done</button>
+    </div>`;
+  document.body.appendChild(sheet);
+  requestAnimationFrame(() => sheet.classList.add('open'));
+  try {
+    const size = Math.min(260, window.innerWidth - 120);
+    new QRCode($('#qrBig'), { text: roomUrl(), width: size * 2, height: size * 2, correctLevel: QRCode.CorrectLevel.M });
+    $('#qrBig').style.setProperty('--qr', size + 'px');
+  } catch { $('#qrBig').classList.add('hidden'); }
+  $('#sheetShare').onclick = shareLink;
+  $('#sheetCopy').onclick = copyLink;
+  $('#sheetClose').onclick = closeInvite;
+  sheet.onclick = (e) => { if (e.target === sheet) closeInvite(); };
+}
+function closeInvite() { $('#inviteSheet')?.remove(); }
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeInvite(); });
 
 // ================= player (speaker phone) =================
 const P = { yt: null, ready: false, started: false, loadedItem: undefined, advancing: false, stallTimer: null, wake: null };
