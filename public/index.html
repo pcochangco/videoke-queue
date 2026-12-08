@@ -121,6 +121,7 @@
   .hud-next { color: #ddd; opacity: .85; overflow: hidden; text-overflow: ellipsis; }
   .hud-btns { display: flex; gap: 6px; }
   .hud-btns button { background: rgba(0,0,0,.55); padding: 7px 12px; font-size: 14px; border-radius: 99px; }
+  #hudSkip { background: rgba(255,61,139,.92); }
   .hud-btns .code { color: #fff; font-size: 13px; letter-spacing: 2px; }
   .hud-qr { position: absolute; right: max(10px, env(safe-area-inset-right)); top: 50px; z-index: 3; flex-direction: column; align-items: center;
     background: #fff; color: #111; padding: 8px 8px 6px; border-radius: 12px; line-height: 1; box-shadow: 0 6px 24px rgba(0,0,0,.5); cursor: pointer; }
@@ -152,6 +153,12 @@
   .now-song { color: var(--text); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .now-next { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
   .now-next b { color: var(--text); font-weight: 600; }
+  .vid-btns { position: absolute; top: 8px; right: 8px; z-index: 3; display: flex; gap: 6px; }
+  .expand-btn { width: 40px; height: 40px; padding: 0; border-radius: 50%;
+    background: rgba(0,0,0,.6); color: #fff; font-size: 20px; display: flex; align-items: center; justify-content: center; }
+  .vid-next { height: 40px; padding: 0 14px; border-radius: 99px; background: rgba(255,61,139,.92); color: #fff; font-size: 14px; white-space: nowrap; }
+  .stage.idle .vid-btns, body.is-fs .vid-btns { display: none; }
+  @media (orientation: landscape) and (max-height: 600px) { body.player-mode .stage:not(.idle) .vid-btns { display: none; } }
   body.player-mode.is-fs { overflow: hidden; }
   body.player-mode.is-fs .stage:not(.idle) { position: fixed; inset: 0; width: 100vw; height: 100dvh; aspect-ratio: auto; border-radius: 0; z-index: 15; }
   body.player-mode.is-fs .hud { display: flex; position: absolute; top: 0; left: 0; right: 0; z-index: 3; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 8px 10px 0; pointer-events: none; }
@@ -929,12 +936,16 @@ function buildPlayer() {
         <div class="title" id="tapTitle">Tap to play</div>
         <button class="primary big" id="tapBtn" style="max-width:260px">▶ Play</button>
       </div>
+      <div class="vid-btns">
+        <button class="vid-next" id="vidNext" aria-label="Next song">⏭ Next</button>
+        <button class="expand-btn" id="expandBtn" aria-label="Full screen">⤢</button>
+      </div>
       <div class="hud" id="hud">
         <div class="hud-now" id="hudNow"></div>
         <div class="hud-btns">
           <button id="hudQr">📲 <span class="code">${S.code}</span></button>
-          <button id="hudSkip" aria-label="Skip">⏭</button>
-          <button id="hudFull" aria-label="Full screen" class="hidden">⛶</button>
+          <button id="hudSkip" aria-label="Next song">⏭ Next</button>
+          <button id="hudFull" aria-label="Full screen">⛶</button>
         </div>
       </div>
       <div class="hud-qr hidden" id="hudQrBox"><div id="qrMini"></div><div class="code">${S.code}</div><div class="hud-qr-hint">Scan to add songs</div></div>
@@ -942,7 +953,6 @@ function buildPlayer() {
     <div id="inlineInvite"></div>
     <div class="now-row hidden" id="nowRow">
       <div class="now-text" id="nowInfo"></div>
-      <button class="next-btn" id="nextBtn" aria-label="Next song">⏭ Next</button>
       <div class="menu-wrap">
         <button class="more-btn" id="moreBtn" aria-label="Player options">⋯</button>
         <div class="menu hidden" id="moreMenu">
@@ -959,16 +969,15 @@ function buildPlayer() {
     </div>`;
   $('#tapBtn').onclick = () => { $('#tapOverlay').classList.add('hidden'); P.yt?.playVideo(); };
   $('#skipBtn').onclick = () => { closeMenu(); skip(); };
-  $('#nextBtn').onclick = () => { skip(); toast(S.room?.queue[0] ? `Next: ${S.room.queue[0].singer} 🎤` : 'Song ended'); };
+  const nextSong = () => { skip(); toast(S.room?.queue[0] ? `Next: ${S.room.queue[0].singer} 🎤` : 'Song ended'); };
+  $('#vidNext').onclick = nextSong;
   $('#fullBtn').onclick = () => { closeMenu(); goFullscreen(); };
-  $('#hudSkip').onclick = () => skip();
+  $('#hudSkip').onclick = nextSong;
   $('#hudQr').onclick = toggleHudQr;
   $('#hudQrBox').onclick = toggleHudQr;
   // Real fullscreen (hides browser bars) where supported, e.g. Android Chrome. iPhones use the CSS version.
-  if (document.fullscreenEnabled) {
-    $('#hudFull').classList.remove('hidden');
-    $('#hudFull').onclick = () => document.fullscreenElement ? exitFullscreen() : goFullscreen();
-  }
+  $('#expandBtn').onclick = goFullscreen;
+  $('#hudFull').onclick = () => (isFull() ? exitFullscreen() : goFullscreen());
   $('#pauseBtn').onclick = () => {
     if (!P.yt || !P.ready) return;
     const playing = P.yt.getPlayerState() === YT.PlayerState.PLAYING;
@@ -1058,6 +1067,8 @@ function onPlayerState() {
 }
 
 // ---------- full screen ----------
+function syncFsBtn() { const b = $('#hudFull'); if (b) { const f = isFull(); b.textContent = f ? '⤡' : '⛶'; b.setAttribute('aria-label', f ? 'Exit full screen' : 'Full screen'); } }
+function isFull() { return !!document.fullscreenElement || document.body.classList.contains('is-fs'); }
 async function goFullscreen() {
   if (document.fullscreenEnabled) {
     try {
@@ -1066,11 +1077,15 @@ async function goFullscreen() {
       return;
     } catch {}
   }
-  toast('Turn your phone sideways for full screen 📱↔️', 3500); // iPhone: no fullscreen API for pages
+  // iPhone: pages can't use real fullscreen, so the app fills the screen itself.
+  document.body.classList.add('is-fs', 'pseudo-fs'); syncFsBtn();
+  if (matchMedia('(orientation: portrait)').matches) toast('Turn your phone sideways for a bigger picture', 2500);
 }
 function exitFullscreen() {
   try { screen.orientation?.unlock?.(); } catch {}
-  document.exitFullscreen?.().catch(() => {});
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  document.body.classList.remove('is-fs', 'pseudo-fs'); syncFsBtn();
+  P.layoutChangedAt = Date.now();
 }
 // Leaving fullscreen or rotating back can pause the video on some phones. If a pause
 // lands right after one of those (and not from our own Pause button), resume.
@@ -1079,6 +1094,7 @@ P.layoutChangedAt = 0;
   window.addEventListener(ev, () => { P.layoutChangedAt = Date.now(); }));
 document.addEventListener('fullscreenchange', () => {
   document.body.classList.toggle('is-fs', !!document.fullscreenElement);
+  setTimeout(syncFsBtn, 0);
   if (!document.fullscreenElement) { try { screen.orientation?.unlock?.(); } catch {} }
 });
 
