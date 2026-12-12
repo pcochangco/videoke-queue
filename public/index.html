@@ -162,6 +162,15 @@
   body.tv-mode.player-mode .stage, body.tv-mode.player-mode .stage.idle { position: fixed; inset: 0; width: 100vw; height: 100dvh; aspect-ratio: auto; border-radius: 0; z-index: 15; }
   body.tv-mode .idle-ov { display: none !important; }
   body.tv-mode .stage iframe { pointer-events: none; }
+  /* while a song plays, the TV bar shows only: singer/next · pause · next */
+  body.tv-mode .stage:not(.idle) #hudQr, body.tv-mode .stage:not(.idle) #hudFull, body.tv-mode .stage:not(.idle) #hudExitTv { display: none; }
+  .tap-zone, .play-flash { display: none; }
+  body.tv-mode .stage:not(.idle) .tap-zone { display: block; position: absolute; inset: 0; z-index: 2; cursor: pointer; }
+  body.tv-mode .play-flash { display: flex; position: absolute; left: 50%; top: 50%; z-index: 5; width: 96px; height: 96px; margin: -48px 0 0 -48px;
+    border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; font-size: 38px; align-items: center; justify-content: center;
+    opacity: 0; pointer-events: none; letter-spacing: -4px; }
+  body.tv-mode .play-flash.show { animation: flash .7s ease-out; }
+  @keyframes flash { 0% { opacity: 0; transform: scale(.8); } 20% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(1.25); } }
   body.tv-mode .tv-only { display: inline-flex; }
   body.tv-mode .hud { display: flex; position: absolute; top: 0; left: 0; right: 0; z-index: 4; justify-content: space-between; align-items: flex-start;
     gap: 8px; padding: 14px 18px 0; pointer-events: none; transition: opacity .4s; }
@@ -976,6 +985,18 @@ function setTvMode(on, initial) {
     wakeHud();
   }
 }
+function togglePlay(flash) {
+  if (!P.yt || !P.ready || !S.room?.current) return;
+  const playing = P.yt.getPlayerState() === YT.PlayerState.PLAYING;
+  P.userPaused = playing;
+  playing ? P.yt.pauseVideo() : P.yt.playVideo();
+  if (flash) {
+    const f = $('#playFlash');
+    f.textContent = playing ? '❚❚' : '▶';
+    f.classList.remove('show'); void f.offsetWidth; f.classList.add('show');
+  }
+}
+
 // Hide the overlay buttons after a few seconds without mouse/touch, like YouTube.
 let hudTimer;
 function wakeHud() {
@@ -1045,6 +1066,8 @@ function buildPlayer() {
           <button id="hudExitTv" class="tv-only" aria-label="Exit TV view">✕</button>
         </div>
       </div>
+      <div class="tap-zone" id="tapZone"></div>
+      <div class="play-flash" id="playFlash"></div>
       <div class="tv-idle" id="tvIdle">
         <div class="tv-idle-left">
           <div class="tv-logo">🎤 Videoke Queue</div>
@@ -1082,12 +1105,9 @@ function buildPlayer() {
   $('#hudSkip').onclick = nextSong;
   $('#hudQr').onclick = toggleHudQr;
   $('#hudExitTv').onclick = () => setTvMode(false);
-  $('#hudPause').onclick = () => {
-    if (!P.yt || !P.ready) return;
-    const playing = P.yt.getPlayerState() === YT.PlayerState.PLAYING;
-    P.userPaused = playing;
-    playing ? P.yt.pauseVideo() : P.yt.playVideo();
-  };
+  $('#hudPause').onclick = () => togglePlay();
+  // TV view: click anywhere on the video to pause/play
+  $('#tapZone').onclick = () => togglePlay(true);
   $('#tvBtn').onclick = () => { closeMenu(); setTvMode(true); };
   $('#idleTvBtn').onclick = () => setTvMode(true);
   setTvMode(tvPreferred(), true);
