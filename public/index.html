@@ -472,7 +472,6 @@ function setTab(tab) {
   S.tab = tab;
   app.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   ['queue', 'add', 'settings'].forEach((t) => $('#pane-' + t)?.classList.toggle('hidden', t !== tab));
-  if (tab === 'add') setTimeout(() => $('#q')?.focus({ preventScroll: true }), 50);
 }
 
 function connect() {
