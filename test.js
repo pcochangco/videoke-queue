@@ -145,6 +145,22 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   assert.strictEqual((await call('/popular?region=PH')).status, 503); ok('popular feed disabled without key');
   assert.strictEqual((await call('/rooms/ZZZZ')).status, 404); ok('unknown room 404');
 
+  // Restore after a server restart: speaker screen re-creates the room with the same code
+  const R2 = '/rooms/QQ22';
+  const state = { fairTurns: true, singers: [{ id: 'sing01', name: 'Ana' }, { id: 'sing02', name: 'Ben' }],
+    current: { id: 'it0001', videoId: 'aaaaaaaaaaa', title: 'Now', singerId: 'sing01', singer: 'Ana' },
+    queue: [{ id: 'it0002', videoId: 'bbbbbbbbbbb', title: 'Next', singerId: 'sing02', singer: 'Ben' }], history: [] };
+  assert.strictEqual((await call(R2 + '/restore', { hostToken: 'short', state })).status, 400);
+  assert.strictEqual((await call(R2 + '/restore', { hostToken: 'host-token-123456', state })).json.restored, true);
+  let rs = (await call(R2)).json;
+  assert.strictEqual(rs.current.title, 'Now'); assert.strictEqual(rs.queue[0].singer, 'Ben'); assert.strictEqual(rs.fairTurns, true); ok('restore room with same code + queue');
+  assert.strictEqual((await call(R2 + '/restore', { hostToken: 'someone-else-999', state })).status, 409); ok('restore refused for a different host');
+  assert.strictEqual((await call(R2 + '/next', { hostToken: 'host-token-123456', fromItemId: 'it0001' })).status, 200); ok('restored host token works');
+  const back = await call(R2 + '/join', { name: 'Ben', singerId: 'sing02', singerToken: 'ben-token-abcdef' });
+  assert.strictEqual(back.json.singerId, 'sing02');
+  const again = await call(R2 + '/join', { name: 'Imposter', singerId: 'sing02', singerToken: 'other-token-zzzz' });
+  assert.notStrictEqual(again.json.singerId, 'sing02'); ok('guest reclaims identity once; others cannot take it');
+
   const page = await fetch(base + '/r/' + room.code);
   assert.strictEqual(page.status, 200); assert((await page.text()).includes('Videoke Queue')); ok('guest link serves app');
   assert.strictEqual((await fetch(base + '/../server.js')).status, 404); ok('no path traversal');

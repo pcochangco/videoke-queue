@@ -52,7 +52,7 @@ The default quota is about 100 searches a day. The app adds "karaoke" to every s
 3. Add `YT_API_KEY` in the service's Environment tab if you want search.
 
 Notes:
-- Rooms live in memory. If the server restarts or redeploys, rooms reset and you start a new one.
+- Rooms live in memory, but survive restarts: the speaker screen keeps a backup and re-creates the room with the same code and queue when the server comes back (free hosting sleeps when idle; deploys restart it). Guest phones show "Reconnecting…" and keep their identity.
 - Render's free tier sleeps after about 15 minutes of no traffic. The first visit after that takes about 30–60s to wake up. While the speaker phone has the room open, it pings the server to keep it awake.
 
 ## Tips for the speaker phone

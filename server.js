@@ -271,6 +271,39 @@ async function api(req, res, url) {
   }
 
   if (parts[1] !== 'rooms' || !parts[2]) return send(res, 404, { error: 'Not found' });
+
+  // After a server restart (free hosting sleeps), the speaker screen re-creates
+  // its room with the same code and the queue it remembers.
+  if (req.method === 'POST' && parts[3] === 'restore') {
+    const code = parts[2].toUpperCase();
+    const body = await readJson(req);
+    if (!/^[A-Z2-9]{4}$/.test(code) || typeof body.hostToken !== 'string' || body.hostToken.length < 10) return send(res, 400, { error: 'Bad restore.' });
+    const existing = rooms.get(code);
+    if (existing) return existing.hostToken === body.hostToken ? send(res, 200, { ok: true, existed: true }) : send(res, 409, { error: 'Room code in use.' });
+    const st = body.state && typeof body.state === 'object' ? body.state : {};
+    const str = (v, n) => String(v ?? '').slice(0, n);
+    const room = {
+      code, hostToken: body.hostToken, singers: new Map(), queue: [], current: null, history: [],
+      clients: new Set(), playerClients: 0, lastActive: Date.now(), fairTurns: !!st.fairTurns,
+    };
+    for (const sg of (Array.isArray(st.singers) ? st.singers : []).slice(0, 200)) {
+      if (sg && /^[\w-]{4,20}$/.test(sg.id || '')) room.singers.set(sg.id, { id: sg.id, token: null, name: str(sg.name, 24) || 'Singer' });
+    }
+    const item = (it, i) => {
+      const videoId = parseVideoId(it?.videoId); if (!videoId) return null;
+      let sid = /^[\w-]{4,20}$/.test(it.singerId || '') ? it.singerId : null;
+      if (!sid || !room.singers.has(sid)) { sid = sid || id(6); room.singers.set(sid, { id: sid, token: null, name: str(it.singer, 24) || 'Singer' }); }
+      return { id: /^[\w-]{4,20}$/.test(it.id || '') ? it.id : id(6), videoId, title: str(it.title, 200), channel: str(it.channel, 100),
+        singerId: sid, addedAt: Date.now() - 100000 + i, reserved: !!it.reserved };
+    };
+    room.current = st.current ? item(st.current, 0) : null;
+    room.queue = (Array.isArray(st.queue) ? st.queue : []).slice(0, 300).map((it, i) => item(it, i + 1)).filter(Boolean);
+    room.history = (Array.isArray(st.history) ? st.history : []).slice(0, 20).reverse().map((it, i) => item(it, i)).filter(Boolean);
+    rooms.set(code, room);
+    console.log(`Room ${code} restored (${room.queue.length} queued)`);
+    return send(res, 200, { ok: true, restored: true });
+  }
+
   const room = rooms.get(parts[2].toUpperCase());
   if (!room) return send(res, 404, { error: 'Room not found. It may have ended — ask the host for a new link.' });
   const action = parts[3];
@@ -307,6 +340,16 @@ async function api(req, res, url) {
     if (!name) return send(res, 400, { error: 'Enter your name.' });
     // Re-joining with an existing identity just renames.
     if (isSinger) { singer.name = name; broadcast(room); return send(res, 200, { singerId: singer.id, singerToken: singer.token }); }
+    // After a restore: a guest comes back with the id/token it saved. Restored singers have no token yet.
+    const claimId = String(body.singerId || ''), claimTok = String(body.singerToken || '');
+    if (/^[\w-]{4,20}$/.test(claimId) && claimTok.length >= 10) {
+      const ex = room.singers.get(claimId);
+      if (!ex || !ex.token) {
+        const s = { id: claimId, token: claimTok, name: ex?.name || name };
+        room.singers.set(s.id, s); broadcast(room);
+        return send(res, 200, { singerId: s.id, singerToken: s.token, reclaimed: true });
+      }
+    }
     const s = { id: id(6), token: id(18), name };
     room.singers.set(s.id, s);
     broadcast(room);

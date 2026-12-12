@@ -344,12 +344,27 @@ function toast(msg, ms = 2600) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
 }
 
-async function api(path, body) {
+// Re-confirm this phone's saved identity with the server (needed after a server restart).
+let reclaimP = null;
+function reclaim() {
+  if (!S.me || !S.code) return Promise.reject(new Error('no identity'));
+  reclaimP = reclaimP || (async () => {
+    const name = S.role === 'player' ? `Room ${S.code}` : (LS.get('vq:name') || 'Guest');
+    const me = await api(`/rooms/${S.code}/join`, { name, singerId: S.me.singerId, singerToken: S.me.singerToken, hostToken: S.hostToken || undefined }, true);
+    S.me = me; LS.set('vq:singer:' + S.code, me);
+  })().finally(() => { reclaimP = null; });
+  return reclaimP;
+}
+
+async function api(path, body, noRetry) {
   const opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
   let r;
   try { r = await fetch('/api' + path, opt); }
   catch { const e = new Error(navigator.onLine ? 'Connection problem. Try again.' : "You're offline."); e.status = 0; throw e; }
   let j = {}; try { j = await r.json(); } catch {}
+  if (r.status === 401 && S.me && !noRetry && !path.endsWith('/join')) {
+    try { await reclaim(); return api(path, { ...body, ...auth() }, true); } catch {}
+  }
   if (!r.ok) {
     let msg = j.error || 'Something went wrong.';
     if (j.resetAt) msg = `Daily search limit reached. Search works again at ${new Date(j.resetAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Meanwhile, paste a YouTube link.`;
@@ -410,7 +425,7 @@ async function renderHome() {
   };
   if (last && LS.get('vq:host:' + last)) {
     try {
-      await api('/rooms/' + last);
+      await api('/rooms/' + last).catch(async (e) => { if (e.status === 404 && LS.get('vq:state:' + last)) { S.code = last; S.hostToken = LS.get('vq:host:' + last); await restoreRoom(); } else throw e; });
       $('#resume').innerHTML = `<div class="card row" style="justify-content:space-between"><span>Your room <b class="code">${last}</b> is still open</span><button class="primary icon" id="res">Resume</button></div>`;
       $('#res').onclick = () => { history.pushState({}, '', '/r/' + last); route(); };
     } catch { LS.del('vq:lastHostRoom'); }
@@ -426,7 +441,10 @@ async function autoJoinHost() {
     S.me = me; LS.set('vq:singer:' + S.code, me);
     enterRoom();
   } catch (err) {
-    if (err.status === 404) { LS.del('vq:host:' + S.code); LS.del('vq:lastHostRoom'); return renderJoin(); }
+    if (err.status === 404) {
+      try { await restoreRoom(); return autoJoinHost(); } catch {}
+      LS.del('vq:host:' + S.code); LS.del('vq:lastHostRoom'); return renderJoin();
+    }
     renderJoin();
   }
 }
@@ -491,17 +509,46 @@ function setTab(tab) {
   ['queue', 'add', 'settings'].forEach((t) => $('#pane-' + t)?.classList.toggle('hidden', t !== tab));
 }
 
+// ---- Survive server restarts (free hosting sleeps when idle) ----
+async function restoreRoom() {
+  const state = S.room || LS.get('vq:state:' + S.code) || {};
+  await api(`/rooms/${S.code}/restore`, { hostToken: S.hostToken, state });
+}
+let lostSince = 0;
+function setReconnecting(on) {
+  const pill = $('#netPill');
+  if (on) { pill.textContent = '🔄 Reconnecting to the room…'; pill.classList.remove('hidden'); }
+  else if (navigator.onLine) pill.classList.add('hidden');
+}
+
 function connect() {
   if (S.es) S.es.close();
   const qs = S.hostToken ? '?hostToken=' + encodeURIComponent(S.hostToken) : '';
   S.es = new EventSource(`/api/rooms/${S.code}/events${qs}`);
-  S.es.onmessage = (e) => { S.room = JSON.parse(e.data); render(); };
+  S.es.onmessage = (e) => {
+    S.room = JSON.parse(e.data);
+    if (lostSince) { lostSince = 0; setReconnecting(false); reclaim().catch(() => {}); }
+    if (S.role === 'player') LS.set('vq:state:' + S.code, S.room); // backup for restarts
+    render();
+  };
   S.es.onerror = async () => {
-    // Room gone (e.g. server restarted)? EventSource retries on its own otherwise.
-    try { await api('/rooms/' + S.code); }
-    catch (err) {
-      if (err.status !== 404) return; // offline or server waking up: EventSource keeps retrying
-      S.es.close(); LS.del('vq:host:' + S.code); LS.del('vq:singer:' + S.code); toast('This room has ended.'); setTimeout(() => (location.href = '/'), 1500); }
+    let gone = false;
+    try { await api('/rooms/' + S.code); return; } // still there: EventSource retries by itself
+    catch (err) { gone = err.status === 404; }
+    if (!gone) return; // offline or server waking up
+    S.es.close();
+    lostSince = lostSince || Date.now();
+    setReconnecting(true);
+    if (S.role === 'player') {
+      try { await restoreRoom(); } catch {}
+      return setTimeout(connect, 500);
+    }
+    // Guests wait for the speaker screen to bring the room back (up to 15 minutes).
+    if (Date.now() - lostSince > 15 * 60 * 1000) {
+      setReconnecting(false); LS.del('vq:singer:' + S.code);
+      toast('This room has ended.'); return setTimeout(() => (location.href = '/'), 1500);
+    }
+    setTimeout(connect, 4000);
   };
 }
 
@@ -509,7 +556,8 @@ function render() {
   const r = S.room; if (!r) return;
   // If my singer identity was lost (server restart), re-join.
   if (S.me && !r.singers.some((s) => s.id === S.me.singerId)) {
-    LS.del('vq:singer:' + S.code); S.me = null; return renderJoin();
+    if (!reclaimP) reclaim().catch(() => { LS.del('vq:singer:' + S.code); S.me = null; renderJoin(); });
+    return;
   }
   renderTop(); renderQueue();
   if (!S.popularLoaded && $('#results')) loadPopular();
