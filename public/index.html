@@ -153,6 +153,32 @@
   .now-song { color: var(--text); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .now-next { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
   .now-next b { color: var(--text); font-weight: 600; }
+  /* TV view: the whole screen is the stage, idle or playing */
+  .tv-only, .tv-idle { display: none; }
+  body.tv-mode { overflow: hidden; }
+  body.tv-mode #top { position: static !important; } /* sticky column would trap the full-screen stage under the page */
+  body.tv-mode .stage.idle #hudSkip, body.tv-mode .stage.idle .hud-now { display: none; }
+  body.tv-mode.player-mode .stage, body.tv-mode.player-mode .stage.idle { position: fixed; inset: 0; width: 100vw; height: 100dvh; aspect-ratio: auto; border-radius: 0; z-index: 15; }
+  body.tv-mode .idle-ov { display: none !important; }
+  body.tv-mode .tv-only { display: inline-flex; }
+  body.tv-mode .hud { display: flex; position: absolute; top: 0; left: 0; right: 0; z-index: 4; justify-content: space-between; align-items: flex-start;
+    gap: 8px; padding: 14px 18px 0; pointer-events: none; transition: opacity .4s; }
+  body.tv-mode .hud > * { pointer-events: auto; }
+  body.tv-mode .hud-now { font-size: 18px; padding: 8px 16px; }
+  body.tv-mode .hud-btns button { font-size: 16px; padding: 9px 16px; }
+  body.tv-mode.hud-sleep .hud { opacity: 0; }
+  body.tv-mode.hud-sleep { cursor: none; }
+  body.tv-mode .stage:not(.idle) .hud-qr:not(.hidden) { display: flex; top: auto; bottom: 70px; right: 18px; opacity: .92; }
+  body.tv-mode .stage.idle .tv-idle { display: flex; position: absolute; inset: 0; z-index: 3; align-items: center; justify-content: center; gap: 6vw;
+    padding: 5vh 6vw; background: radial-gradient(circle at 30% 30%, #2a1f55, #0d0b1a 70%); }
+  .tv-idle-left { max-width: 46vw; }
+  .tv-logo { font-size: clamp(16px, 2vw, 26px); color: var(--muted); font-weight: 700; margin-bottom: 2vh; }
+  .tv-big { font-size: clamp(32px, 5vw, 72px); font-weight: 800; line-height: 1.05; letter-spacing: -1px; }
+  .tv-sub { font-size: clamp(15px, 1.6vw, 24px); color: var(--muted); margin-top: 1.4vh; }
+  .tv-sub b { color: var(--text); }
+  .tv-code { font-size: clamp(48px, 8vw, 120px); line-height: 1.1; margin-top: .5vh; }
+  .tv-qr { background: #fff; padding: 18px; border-radius: 22px; line-height: 0; flex: none; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  .tv-qr img, .tv-qr canvas { width: var(--qr) !important; height: var(--qr) !important; }
   body.player-mode.is-fs { overflow: hidden; }
   body.player-mode.is-fs .stage:not(.idle) { position: fixed; inset: 0; width: 100vw; height: 100dvh; aspect-ratio: auto; border-radius: 0; z-index: 15; }
   body.player-mode.is-fs .hud { display: flex; position: absolute; top: 0; left: 0; right: 0; z-index: 3; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 8px 10px 0; pointer-events: none; }
@@ -469,6 +495,7 @@ function renderTop() {
     const el = $('#nowInfo'); if (!el) return;
     const next = r.queue[0];
     $('.stage').classList.toggle('idle', !cur);
+    if (!cur) document.body.classList.remove('hud-sleep');
     $('#nowRow').classList.toggle('hidden', !cur);
     if (!cur) closeMenu();
     el.innerHTML = cur
@@ -476,6 +503,8 @@ function renderTop() {
          ${next ? `<div class="now-next">Next: <b>${esc(next.singer)}</b> · ${esc(next.title)}</div>` : ''}`
       : '';
     $('#hudNow').innerHTML = (cur ? `🎤 <b>${esc(cur.singer)}</b>` : '') + (next ? `<span class="hud-next">Next: ${esc(next.singer)}</span>` : '');
+    const note = $('#tvIdleNote');
+    if (note) note.textContent = r.queue.length ? `Starting: ${r.queue[0].singer} 🎤` : 'Songs start playing here as soon as someone adds one.';
     return;
   }
   const mine = cur && S.me && cur.singerId === S.me.singerId;
@@ -621,7 +650,7 @@ function skeleton() {
 }
 
 // ---- Feed with lazy loading (next pages of the same search as you scroll) ----
-const AUTO_PAGES = 5; // after ~100 results, ask before using more search quota
+const AUTO_PAGES = 2; // one extra page loads by itself; after that, a Load more button (each page = 1 daily search)
 let feedSeq = 0;
 const F = { base: '', items: [], next: null, pages: 0, loading: false, observer: null };
 
@@ -893,6 +922,32 @@ function toggleInlineInvite(force) {
   $('#iiClose').onclick = () => toggleInlineInvite(false);
 }
 
+// ---- TV / big-screen view (speaker screen is a TV, laptop or desktop) ----
+const TV_UA = /SmartTV|SMART-TV|Tizen|Web0S|webOS|NetCast|HbbTV|Android TV|GoogleTV|AFT[A-Z]|CrKey|BRAVIA|Roku|AppleTV/i;
+function isBigScreen() {
+  return TV_UA.test(navigator.userAgent) || (window.innerWidth >= 1000 && Math.min(screen.width, screen.height) >= 700 && matchMedia('(pointer: fine), (hover: hover)').matches);
+}
+function tvPreferred() { const v = LS.get('vq:tv'); return v === null ? isBigScreen() : v; }
+function setTvMode(on, initial) {
+  document.body.classList.toggle('tv-mode', !!on);
+  if (!initial) LS.set('vq:tv', !!on);
+  if (on) {
+    if (!$('#qrTv').innerHTML) makeQR($('#qrTv'), Math.min(340, Math.round(window.innerHeight * 0.42)));
+    const box = $('#hudQrBox'); // small QR in the corner while songs play
+    if (box && box.classList.contains('hidden')) { box.classList.remove('hidden'); if (!$('#qrMini').innerHTML) makeQR($('#qrMini'), 110); }
+    window.scrollTo(0, 0);
+    wakeHud();
+  }
+}
+// Hide the overlay buttons after a few seconds without mouse/touch, like YouTube.
+let hudTimer;
+function wakeHud() {
+  document.body.classList.remove('hud-sleep');
+  clearTimeout(hudTimer);
+  hudTimer = setTimeout(() => { if (document.body.classList.contains('tv-mode') && S.room?.current) document.body.classList.add('hud-sleep'); }, 4000);
+}
+['mousemove', 'pointerdown', 'keydown'].forEach((ev) => document.addEventListener(ev, wakeHud, { passive: true }));
+
 function toggleHudQr() {
   const box = $('#hudQrBox');
   box.classList.toggle('hidden');
@@ -949,7 +1004,18 @@ function buildPlayer() {
           <button id="hudQr">📲 <span class="code">${S.code}</span></button>
           <button id="hudSkip" aria-label="Next song">⏭ Next</button>
           <button id="hudFull" aria-label="Full screen">⛶</button>
+          <button id="hudExitTv" class="tv-only" aria-label="Exit TV view">✕</button>
         </div>
+      </div>
+      <div class="tv-idle" id="tvIdle">
+        <div class="tv-idle-left">
+          <div class="tv-logo">🎤 Videoke Queue</div>
+          <div class="tv-big">Scan to add songs</div>
+          <div class="tv-sub">or go to <b>${esc(location.host)}</b> and enter</div>
+          <div class="code tv-code">${S.code}</div>
+          <div class="tv-sub" id="tvIdleNote">Songs start playing here as soon as someone adds one.</div>
+        </div>
+        <div class="tv-qr" id="qrTv"></div>
       </div>
       <div class="hud-qr hidden" id="hudQrBox"><div id="qrMini"></div><div class="code">${S.code}</div><div class="hud-qr-hint">Scan to add songs</div></div>
     </div>
@@ -962,6 +1028,7 @@ function buildPlayer() {
         <div class="menu hidden" id="moreMenu">
           <button id="pauseBtn">⏸ Pause</button>
           <button id="skipBtn">⏭ Skip to next song</button>
+          <button id="tvBtn">📺 Full-screen TV view</button>
           <div class="menu-label">Speed (tempo)</div>
           <div class="speed-row" id="speedRow"></div>
           <div class="menu-label">Key</div>
@@ -976,6 +1043,9 @@ function buildPlayer() {
   $('#nextBtn').onclick = nextSong;
   $('#hudSkip').onclick = nextSong;
   $('#hudQr').onclick = toggleHudQr;
+  $('#hudExitTv').onclick = () => setTvMode(false);
+  $('#tvBtn').onclick = () => { closeMenu(); setTvMode(true); };
+  setTvMode(tvPreferred(), true);
   $('#hudQrBox').onclick = toggleHudQr;
   // Real fullscreen (hides browser bars) where supported, e.g. Android Chrome. iPhones use the CSS version.
   $('#hudFull').onclick = () => (isFull() ? exitFullscreen() : goFullscreen());
