@@ -9,7 +9,7 @@ No more passing the phone around. The phone connected to the Bluetooth speaker p
 3. Songs start on the speaker phone automatically and play back-to-back. (Some phones need one tap on ▶ the first time.)
 
 Features:
-- **TV / laptop as the speaker screen:** big screens open in a full-screen TV view. Empty queue shows a big QR + room code; songs play full screen with a small QR in the corner; when the queue ends it goes back to the QR view. ✕ exits to the normal view, ⋯ → 📺 brings it back (remembered per device)
+- **TV / laptop as the speaker screen:** big screens open in a full-screen TV view. Empty queue shows a big QR + room code; songs play full screen with a small QR in the corner; when the queue ends it goes back to the QR view. ✕ exits to the normal view; 📺 Switch to TV view (idle screen, ⚙︎ Settings or ⋯ menu) brings it back (remembered per device). Force it with `?tv=1` on the room link
 - **Endless results:** more videos load as you scroll (next pages of the same search; each page uses 1 of the 100 daily searches, so after 2 pages it shows a Load more button; pages are cached)
 - **Survives Wi-Fi/data drops:** the room and video stay on screen with an Offline pill; the song resumes from the same spot when you're back online (or the next song starts if it ended)
 - **Speaker phone opens straight to search.** The first song starts by itself; the video area appears once something plays

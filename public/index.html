@@ -105,7 +105,7 @@
   .hud, .hud-qr { display: none; }
 
   /* Speaker phone turned sideways → video fills the screen */
-  @media (orientation: landscape) and (max-height: 600px) {
+  @media (orientation: landscape) and (max-height: 600px) and (pointer: coarse) {
     body.player-mode:has(.stage:not(.idle)) { overflow: hidden; }
     body.player-mode .stage:not(.idle) { position: fixed; inset: 0; width: 100vw; height: 100dvh; aspect-ratio: auto;
       border-radius: 0; z-index: 15; }
@@ -871,11 +871,17 @@ function currentSinger() {
 // ================= invite (player only) =================
 function buildSettings() {
   $('#pane-settings').innerHTML = `
+    <button class="card switch-row tv-card" id="settingsTvBtn" style="width:100%;text-align:left">
+      <div><div style="font-weight:600">📺 Full-screen TV view</div>
+        <div class="small muted">For a TV or laptop: big QR code when the queue is empty, full-screen video when songs play.</div></div>
+      <span style="font-size:20px">›</span>
+    </button>
     <label class="card switch-row">
       <div><div style="font-weight:600">Fair turns</div>
         <div class="small muted">Everyone sings once before anyone sings twice. When off, songs play in the order they were added.</div></div>
       <input type="checkbox" id="fairToggle" class="switch">
     </label>`;
+  $('#settingsTvBtn').onclick = () => setTvMode(true);
   $('#fairToggle').onchange = async (e) => {
     try {
       await api(`/rooms/${S.code}/settings`, { ...auth(), fairTurns: e.target.checked });
@@ -943,9 +949,15 @@ function toggleInlineInvite(force) {
 // ---- TV / big-screen view (speaker screen is a TV, laptop or desktop) ----
 const TV_UA = /SmartTV|SMART-TV|Tizen|Web0S|webOS|NetCast|HbbTV|Android TV|GoogleTV|AFT[A-Z]|CrKey|BRAVIA|Roku|AppleTV/i;
 function isBigScreen() {
-  return TV_UA.test(navigator.userAgent) || (window.innerWidth >= 1000 && Math.min(screen.width, screen.height) >= 700 && matchMedia('(pointer: fine), (hover: hover)').matches);
+  // TV browsers report small page sizes (often 960×540) and no touchscreen, so don't require a big pixel count.
+  const noTouch = (navigator.maxTouchPoints || 0) === 0 || matchMedia('(pointer: fine)').matches;
+  return TV_UA.test(navigator.userAgent) || (window.innerWidth >= 900 && window.innerWidth > window.innerHeight && noTouch);
 }
-function tvPreferred() { const v = LS.get('vq:tv'); return v === null ? isBigScreen() : v; }
+function tvPreferred() {
+  const q = new URLSearchParams(location.search).get('tv');
+  if (q === '1' || q === '0') { LS.set('vq:tv', q === '1'); return q === '1'; }
+  const v = LS.get('vq:tv'); return v === null ? isBigScreen() : v;
+}
 function setTvMode(on, initial) {
   document.body.classList.toggle('tv-mode', !!on);
   if (!initial) LS.set('vq:tv', !!on);
@@ -1011,7 +1023,7 @@ function buildPlayer() {
   $('#top').innerHTML = `
     <div class="stage idle">
       <div id="yt"></div>
-      <div class="overlay idle-ov" id="idleOverlay"><div style="font-size:40px">🎤</div><div class="title" style="margin-bottom:0">Pick a song to start</div></div>
+      <div class="overlay idle-ov" id="idleOverlay"><div style="font-size:40px">🎤</div><div class="title">Pick a song to start</div><button class="ghost" id="idleTvBtn">📺 Switch to TV view</button></div>
       <div class="overlay hidden" id="tapOverlay">
         <div class="title" id="tapTitle">Tap to play</div>
         <button class="primary big" id="tapBtn" style="max-width:260px">▶ Play</button>
@@ -1063,6 +1075,7 @@ function buildPlayer() {
   $('#hudQr').onclick = toggleHudQr;
   $('#hudExitTv').onclick = () => setTvMode(false);
   $('#tvBtn').onclick = () => { closeMenu(); setTvMode(true); };
+  $('#idleTvBtn').onclick = () => setTvMode(true);
   setTvMode(tvPreferred(), true);
   $('#hudQrBox').onclick = toggleHudQr;
   // Real fullscreen (hides browser bars) where supported, e.g. Android Chrome. iPhones use the CSS version.
