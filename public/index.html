@@ -122,6 +122,7 @@
   .hud-btns { display: flex; gap: 6px; }
   .hud-btns button { background: rgba(0,0,0,.55); padding: 7px 12px; font-size: 14px; border-radius: 99px; }
   #hudSkip { background: rgba(255,61,139,.92); }
+  #hudPause { min-width: 48px; justify-content: center; letter-spacing: -2px; }
   .hud-btns .code { color: #fff; font-size: 13px; letter-spacing: 2px; }
   .hud-qr { position: absolute; right: max(10px, env(safe-area-inset-right)); top: 50px; z-index: 3; flex-direction: column; align-items: center;
     background: #fff; color: #111; padding: 8px 8px 6px; border-radius: 12px; line-height: 1; box-shadow: 0 6px 24px rgba(0,0,0,.5); cursor: pointer; }
@@ -169,7 +170,13 @@
   body.tv-mode .hud-btns button { font-size: 16px; padding: 9px 16px; }
   body.tv-mode.hud-sleep .hud { opacity: 0; }
   body.tv-mode.hud-sleep { cursor: none; }
-  body.tv-mode .stage:not(.idle) .hud-qr:not(.hidden) { display: flex; top: auto; bottom: 70px; right: 18px; opacity: .92; }
+  /* corner QR while a song plays: small, see-through and low so it doesn't cover lyrics */
+  body.tv-mode .stage:not(.idle) .hud-qr:not(.hidden) { display: flex; top: auto; bottom: 10px; right: 10px; opacity: .5;
+    padding: 5px 5px 3px; border-radius: 8px; box-shadow: none; transition: opacity .2s; }
+  body.tv-mode .stage:not(.idle) .hud-qr:hover { opacity: .95; }
+  body.tv-mode .stage:not(.idle) #qrMini img, body.tv-mode .stage:not(.idle) #qrMini canvas { width: 72px !important; height: 72px !important; }
+  body.tv-mode .stage:not(.idle) .hud-qr .code { font-size: 12px; margin-top: 2px; letter-spacing: 2px; }
+  body.tv-mode .stage:not(.idle) .hud-qr-hint { display: none; }
   body.tv-mode .stage.idle .tv-idle { display: flex; position: absolute; inset: 0; z-index: 3; align-items: center; justify-content: center; gap: 6vw;
     padding: 5vh 6vw; background: radial-gradient(circle at 30% 30%, #2a1f55, #0d0b1a 70%); }
   .tv-idle-left { max-width: 46vw; }
@@ -1035,7 +1042,7 @@ function buildPlayer() {
         <div class="hud-now" id="hudNow"></div>
         <div class="hud-btns">
           <button id="hudQr">📲 <span class="code">${S.code}</span></button>
-          <button id="hudPause" class="tv-only" aria-label="Pause">⏸</button>
+          <button id="hudPause" class="tv-only" aria-label="Pause">❚❚</button>
           <button id="hudSkip" aria-label="Next song">⏭ Next</button>
           <button id="hudFull" aria-label="Full screen">⛶</button>
           <button id="hudExitTv" class="tv-only" aria-label="Exit TV view">✕</button>
@@ -1134,7 +1141,7 @@ function createYT() {
         }
         if (e.data === YT.PlayerState.PLAYING) P.userPaused = false;
         const hp = $('#hudPause');
-        if (hp) { hp.textContent = e.data === YT.PlayerState.PAUSED ? '▶' : '⏸'; if (e.data === YT.PlayerState.PAUSED) wakeHud(true); }
+        if (hp) { hp.textContent = e.data === YT.PlayerState.PAUSED ? '▶' : '❚❚'; if (e.data === YT.PlayerState.PAUSED) wakeHud(true); }
         if (e.data === YT.PlayerState.ENDED) goNext();
       },
       onError: (e) => {
