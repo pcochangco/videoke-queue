@@ -160,6 +160,7 @@
   body.tv-mode .stage.idle #hudSkip, body.tv-mode .stage.idle .hud-now { display: none; }
   body.tv-mode.player-mode .stage, body.tv-mode.player-mode .stage.idle { position: fixed; inset: 0; width: 100vw; height: 100dvh; aspect-ratio: auto; border-radius: 0; z-index: 15; }
   body.tv-mode .idle-ov { display: none !important; }
+  body.tv-mode .stage iframe { pointer-events: none; }
   body.tv-mode .tv-only { display: inline-flex; }
   body.tv-mode .hud { display: flex; position: absolute; top: 0; left: 0; right: 0; z-index: 4; justify-content: space-between; align-items: flex-start;
     gap: 8px; padding: 14px 18px 0; pointer-events: none; transition: opacity .4s; }
@@ -973,9 +974,12 @@ let hudTimer;
 function wakeHud() {
   document.body.classList.remove('hud-sleep');
   clearTimeout(hudTimer);
-  hudTimer = setTimeout(() => { if (document.body.classList.contains('tv-mode') && S.room?.current) document.body.classList.add('hud-sleep'); }, 4000);
+  hudTimer = setTimeout(() => {
+    const paused = P.yt?.getPlayerState?.() === YT?.PlayerState?.PAUSED;
+    if (document.body.classList.contains('tv-mode') && S.room?.current && !paused) document.body.classList.add('hud-sleep');
+  }, 5000);
 }
-['mousemove', 'pointerdown', 'keydown'].forEach((ev) => document.addEventListener(ev, wakeHud, { passive: true }));
+['mousemove', 'pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((ev) => document.addEventListener(ev, () => wakeHud(), { passive: true }));
 
 function toggleHudQr() {
   const box = $('#hudQrBox');
@@ -1031,6 +1035,7 @@ function buildPlayer() {
         <div class="hud-now" id="hudNow"></div>
         <div class="hud-btns">
           <button id="hudQr">📲 <span class="code">${S.code}</span></button>
+          <button id="hudPause" class="tv-only" aria-label="Pause">⏸</button>
           <button id="hudSkip" aria-label="Next song">⏭ Next</button>
           <button id="hudFull" aria-label="Full screen">⛶</button>
           <button id="hudExitTv" class="tv-only" aria-label="Exit TV view">✕</button>
@@ -1073,6 +1078,12 @@ function buildPlayer() {
   $('#hudSkip').onclick = nextSong;
   $('#hudQr').onclick = toggleHudQr;
   $('#hudExitTv').onclick = () => setTvMode(false);
+  $('#hudPause').onclick = () => {
+    if (!P.yt || !P.ready) return;
+    const playing = P.yt.getPlayerState() === YT.PlayerState.PLAYING;
+    P.userPaused = playing;
+    playing ? P.yt.pauseVideo() : P.yt.playVideo();
+  };
   $('#tvBtn').onclick = () => { closeMenu(); setTvMode(true); };
   $('#idleTvBtn').onclick = () => setTvMode(true);
   setTvMode(tvPreferred(), true);
@@ -1122,6 +1133,8 @@ function createYT() {
           if (!P.userPaused && Date.now() - P.layoutChangedAt < 1500) setTimeout(() => P.yt.playVideo(), 300);
         }
         if (e.data === YT.PlayerState.PLAYING) P.userPaused = false;
+        const hp = $('#hudPause');
+        if (hp) { hp.textContent = e.data === YT.PlayerState.PAUSED ? '▶' : '⏸'; if (e.data === YT.PlayerState.PAUSED) wakeHud(true); }
         if (e.data === YT.PlayerState.ENDED) goNext();
       },
       onError: (e) => {
@@ -1157,6 +1170,7 @@ function onPlayerState() {
   if (!cur) { P.yt.stopVideo(); return; }
   P.yt.loadVideoById(cur.videoId);
   P.rate = 1; P.lastTime = 0;
+  if (document.body.classList.contains('tv-mode')) wakeHud(); // show who's singing for a moment
   // Some phones block autoplay of the next video; offer a tap if it doesn't start.
   P.stallTimer = setTimeout(() => {
     const st = P.yt.getPlayerState?.();
