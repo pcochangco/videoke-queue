@@ -981,10 +981,7 @@ let hudTimer;
 function wakeHud() {
   document.body.classList.remove('hud-sleep');
   clearTimeout(hudTimer);
-  hudTimer = setTimeout(() => {
-    const paused = P.yt?.getPlayerState?.() === YT?.PlayerState?.PAUSED;
-    if (document.body.classList.contains('tv-mode') && S.room?.current && !paused) document.body.classList.add('hud-sleep');
-  }, 5000);
+  // The TV overlay stays visible (no auto-hide).
 }
 ['mousemove', 'pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((ev) => document.addEventListener(ev, () => wakeHud(), { passive: true }));
 
