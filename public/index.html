@@ -357,6 +357,7 @@ function route() {
   S.hostToken = LS.get('vq:host:' + S.code);
   S.me = LS.get('vq:singer:' + S.code);
   S.role = S.hostToken ? 'player' : 'guest';
+  if (!S.me && S.role === 'player') return autoJoinHost();
   if (!S.me) return renderJoin();
   enterRoom();
 }
@@ -396,6 +397,20 @@ async function renderHome() {
       $('#resume').innerHTML = `<div class="card row" style="justify-content:space-between"><span>Your room <b class="code">${last}</b> is still open</span><button class="primary icon" id="res">Resume</button></div>`;
       $('#res').onclick = () => { history.pushState({}, '', '/r/' + last); route(); };
     } catch { LS.del('vq:lastHostRoom'); }
+  }
+}
+
+// Speaker screen joins by itself (no typing on a TV): last name used on this device, else "Room CODE".
+async function autoJoinHost() {
+  app.innerHTML = '<div class="empty" style="margin-top:30vh">Opening room…</div>';
+  const name = `Room ${S.code}`;
+  try {
+    const me = await api(`/rooms/${S.code}/join`, { name, ...auth() });
+    S.me = me; LS.set('vq:singer:' + S.code, me);
+    enterRoom();
+  } catch (err) {
+    if (err.status === 404) { LS.del('vq:host:' + S.code); LS.del('vq:lastHostRoom'); return renderJoin(); }
+    renderJoin();
   }
 }
 
@@ -848,7 +863,10 @@ function confirmJump(item, idx) {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeConfirm(); });
 
 // Who the speaker phone is adding songs for: last picked, else the host's own name.
-function currentSinger() { return S.lastSinger || LS.get('vq:name') || 'Me'; }
+function currentSinger() {
+  const mine = S.room?.singers.find((x) => x.id === S.me?.singerId)?.name;
+  return S.lastSinger || mine || LS.get('vq:name') || 'Me';
+}
 
 // ================= invite (player only) =================
 function buildSettings() {
