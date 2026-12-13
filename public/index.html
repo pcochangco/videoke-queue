@@ -368,7 +368,7 @@ async function api(path, body, noRetry) {
   if (!r.ok) {
     let msg = j.error || 'Something went wrong.';
     if (j.resetAt) msg = `Daily search limit reached. Search works again at ${new Date(j.resetAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Meanwhile, paste a YouTube link.`;
-    const e = new Error(msg); e.status = r.status; throw e;
+    const e = new Error(msg); e.status = r.status; e.data = j; throw e;
   }
   return j;
 }
@@ -821,12 +821,16 @@ function appendCards(list, offset) {
 async function addSong(song) {
   const singerName = S.role === 'player' ? (song.singerName || currentSinger()) : '';
   try {
-    const { position } = await api(`/rooms/${S.code}/add`, { ...auth(), singerName: singerName || undefined, videoId: song.videoId, url: song.url, title: song.title, channel: song.channel });
+    S.lastFail = null;
+    const { position } = await api(`/rooms/${S.code}/add`, { ...auth(), singerName: singerName || undefined, region: REGION, videoId: song.videoId, url: song.url, title: song.title, channel: song.channel });
     const who = singerName && singerName.toLowerCase() !== (LS.get('vq:name') || '').toLowerCase() ? singerName : null;
     const first = position === 1 && !S.room?.current;
     toast(who ? `Added for ${who}! #${position} in line` : first ? 'Added! You\'re up first 🎤' : `Added! You're #${position} in line`);
     return true;
-  } catch (err) { toast(err.message, 3500); return false; }
+  } catch (err) {
+    if (err.data?.reason) { S.lastFail = { msg: err.message, title: err.data.title }; return false; } // shown in the popup
+    toast(err.message, 3500); return false;
+  }
 }
 
 // ---- Confirm before adding ----
@@ -885,8 +889,27 @@ function confirmAdd(song, onAdded) {
     if (isHost) S.lastSinger = name;
     e.currentTarget.disabled = true; e.currentTarget.textContent = 'Adding…';
     const ok = await addSong({ ...song, singerName: name || undefined });
-    if (ok) { closeConfirm(); onAdded?.(); }
-    else { const b = $('#cAdd'); if (b) { b.disabled = false; b.textContent = '＋ Add to queue'; } }
+    if (ok) { closeConfirm(); onAdded?.(); return; }
+    const b = $('#cAdd'); if (b) { b.disabled = false; b.textContent = '＋ Add to queue'; }
+    const f = S.lastFail;
+    if (f) {
+      if (f.title) $('.c-title').textContent = f.title;
+      const box = document.createElement('div');
+      box.className = 'banner'; box.style.marginTop = '12px';
+      box.innerHTML = `${esc(f.msg)}${f.title ? '<div style="margin-top:8px">Try a different upload of the same song.</div>' : ''}`;
+      $('#cAdd').closest('.row').before(box);
+      if (f.title) {
+        b.textContent = '🔎 Find another version';
+        b.onclick = () => {
+          closeConfirm(); setTab('add');
+          const q = f.title.replace(/\(.*?\)|\[.*?\]|karaoke|videoke|version|lyrics|hd|minus one|instrumental|official/gi, ' ').replace(/[|\-–—]+/g, ' ').replace(/\s+/g, ' ').trim();
+          $('#q').value = q + ' karaoke'; $('#qClear')?.classList.remove('hidden');
+          document.querySelectorAll('#genreBar .chip').forEach((x) => x.classList.remove('on'));
+          runSearch(q + ' karaoke', `Other versions: ${q}`);
+        };
+      } else b.style.display = 'none';
+      $('#cCancel').textContent = 'Close';
+    }
   };
 }
 function closeConfirm() { $('#confirmSheet')?.remove(); }

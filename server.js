@@ -83,6 +83,39 @@ async function videoTitle(videoId) {
   }
 }
 
+// Check a pasted video: can it play inside the app? Uses videos.list (1 unit from the
+// 10,000 pool, not the 100 daily searches). Falls back to oEmbed without a key.
+async function videoCheck(videoId, region) {
+  if (!YT_API_KEY) {
+    const meta = await videoTitle(videoId);
+    return meta ? { ok: true, ...meta } : { ok: false, reason: 'unavailable' };
+  }
+  try {
+    const params = new URLSearchParams({ part: 'snippet,status,contentDetails', id: videoId, key: YT_API_KEY });
+    const r = await fetch(`https://www.googleapis.com/youtube/v3/videos?${params}`, { signal: AbortSignal.timeout(6000) });
+    if (!r.ok) { const meta = await videoTitle(videoId); return meta ? { ok: true, ...meta } : { ok: false, reason: 'unavailable' }; }
+    const v = (await r.json()).items?.[0];
+    if (!v) return { ok: false, reason: 'unavailable' };
+    const title = decode(v.snippet?.title), channel = decode(v.snippet?.channelTitle);
+    const rr = v.contentDetails?.regionRestriction;
+    if (v.status?.privacyStatus === 'private') return { ok: false, reason: 'private', title };
+    if (v.status?.embeddable === false) return { ok: false, reason: 'embed', title };
+    if (v.contentDetails?.contentRating?.ytRating === 'ytAgeRestricted') return { ok: false, reason: 'age', title };
+    if (region && rr && ((rr.blocked || []).includes(region) || (rr.allowed && !rr.allowed.includes(region)))) return { ok: false, reason: 'region', title };
+    return { ok: true, title, channel };
+  } catch {
+    const meta = await videoTitle(videoId);
+    return meta ? { ok: true, ...meta } : { ok: false, reason: 'unavailable' };
+  }
+}
+const WHY = {
+  embed: "The owner of this video doesn't allow it to play outside YouTube.",
+  age: "Age-restricted videos can't play outside YouTube.",
+  region: "This video isn't available in your country.",
+  private: 'This video is private.',
+  unavailable: "Couldn't find that video. It may be private, deleted, or blocked from playing outside YouTube.",
+};
+
 const decode = (s) =>
   String(s || '')
     .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
@@ -375,9 +408,10 @@ async function api(req, res, url) {
     let title = body.title ? String(body.title).slice(0, 200) : null;
     let channel = body.channel ? String(body.channel).slice(0, 100) : null;
     if (!title) {
-      const meta = await videoTitle(videoId);
-      if (!meta) return send(res, 400, { error: "Couldn't find that video. It may be private or deleted." });
-      ({ title, channel } = meta);
+      const region = /^[A-Z]{2}$/.test(body.region || '') ? body.region : '';
+      const chk = await videoCheck(videoId, region);
+      if (!chk.ok) return send(res, 400, { error: WHY[chk.reason] || WHY.unavailable, reason: chk.reason, title: chk.title || null });
+      ({ title, channel } = chk);
     }
     const item = { id: id(6), videoId, title, channel, singerId: singer.id, addedAt: Date.now(), reserved: false };
     room.queue.push(item);
